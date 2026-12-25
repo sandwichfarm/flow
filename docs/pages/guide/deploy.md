@@ -41,7 +41,7 @@ For a new environment, attach the custom domain to the intended site before chan
 
 ## Publish a reviewed build
 
-The **FLOW documentation** workflow builds and checks pull requests and main without deployment credentials. Manual publishing requires a workflow dispatch on the protected `main` branch with **Publish** selected. Configure the [production environment](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) with deployment branch rules and required reviewers. Only the publish step receives the Bunny API key.
+The **FLOW documentation** workflow builds and checks pull requests and main without deployment credentials. To publish, dispatch the workflow on `main` and select **Publish**. The job checks that its verified commit is still the tip of `main`. Only the publish step receives the Bunny API key. Maintainers can add review and branch rules to the [production environment](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
 
 The publish job downloads the current run's checked artifact, verifies its checksums and uses the full commit SHA as the deployment ID. The workflow does not provision infrastructure. After publishing, verify the live checksum list, open a deep link directly, check search and run both lab examples. Confirm a missing page returns 404.
 

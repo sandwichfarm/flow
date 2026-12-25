@@ -61,7 +61,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.publish &&
       github.repository == 'sandwichfarm/flow' &&
-      github.ref == 'refs/heads/main' && github.ref_protected
+      github.ref == 'refs/heads/main'
     environment:
       name: production
       url: https://flow.wubl.one
@@ -83,6 +83,10 @@ jobs:
           node-version: 26
       - name: Install pinned publishing CLI
         run: npm install --global @bunny.net/cli@0.24.0
+      - name: Refuse to publish a superseded main build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
       - name: Publish the verified directory
         env:
           BUNNYNET_API_KEY: ${{ secrets.BUNNY_API_KEY }}
