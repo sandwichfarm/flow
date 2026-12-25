@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FLOW 1.0 setup and work maps",
+  "description": "Structural validation of the JSON subset. CBOR byte strings, byte limits, order, nesting and negotiated constraints require the wire and core rules.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Open"
+    },
+    {
+      "$ref": "#/$defs/Ready"
+    },
+    {
+      "$ref": "#/$defs/Work"
+    }
+  ],
+  "$defs": {
+    "Open": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9._-]*/[1-9][0-9]*$"
+        },
+        "minor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "rate": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "capacity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "maxBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4194304
+        },
+        "config": {
+          "$ref": "#/$defs/value"
+        }
+      },
+      "required": [
+        "profile",
+        "minor",
+        "rate",
+        "capacity",
+        "maxBytes"
+      ],
+      "additionalProperties": false
+    },
+    "Ready": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9._-]*/[1-9][0-9]*$"
+        },
+        "minor": {
+          "const": 0
+        },
+        "capacity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "maxBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4194304
+        },
+        "description": {
+          "$ref": "#/$defs/Description"
+        }
+      },
+      "required": [
+        "profile",
+        "minor",
+        "capacity",
+        "maxBytes"
+      ],
+      "additionalProperties": false
+    },
+    "Description": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9._-]*/[1-9][0-9]*$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "\\S",
+          "not": {
+            "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"
+          },
+          "description": "At most 128 UTF-8 bytes"
+        },
+        "role": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "\\S",
+          "not": {
+            "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"
+          },
+          "description": "At most 64 UTF-8 bytes"
+        }
+      },
+      "required": [
+        "profile",
+        "name",
+        "role"
+      ],
+      "additionalProperties": {
+        "$ref": "#/$defs/value"
+      },
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "__proto__",
+            "prototype",
+            "constructor"
+          ]
+        }
+      }
+    },
+    "Work": {
+      "type": "object",
+      "properties": {
+        "outputBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4194304
+        },
+        "value": {
+          "$ref": "#/$defs/value"
+        }
+      },
+      "required": [
+        "outputBytes"
+      ],
+      "additionalProperties": false
+    },
+    "value": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "number",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/value"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "not": {
+              "enum": [
+                "__proto__",
+                "prototype",
+                "constructor"
+              ]
+            }
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/value"
+          }
+        }
+      ]
+    }
+  }
+}

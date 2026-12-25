@@ -1,0 +1,19 @@
+[workspace]
+members = ["crates/flow-guest", "crates/flow-meter", "examples/histogram"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+license = "MIT"
+rust-version = "1.95"
+edition = "2024"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = "debuginfo"
+panic = "abort"
+codegen-units = 1
+
+[profile.release.package.flow-meter]
+opt-level = 3

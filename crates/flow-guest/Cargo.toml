@@ -1,0 +1,7 @@
+[package]
+name = "flow-guest"
+description = "Typed Rust callbacks and fixed WebAssembly mailboxes for FLOW processors"
+version = "0.1.0"
+license = "MIT"
+edition = "2024"
+rust-version = "1.95"

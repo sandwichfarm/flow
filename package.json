@@ -1,0 +1,55 @@
+{
+  "name": "@sandwichfarm/flow",
+  "version": "0.1.0",
+  "description": "A bounded local processing protocol with independent iframe and WebAssembly projections",
+  "license": "MIT",
+  "type": "module",
+  "repository": "github:sandwichfarm/flow",
+  "homepage": "https://flow.wubl.one",
+  "packageManager": "pnpm@10.24.0",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "exports": {
+    ".": "./web/src/index.ts",
+    "./types": "./web/src/types.ts",
+    "./wire": "./web/src/wire.ts",
+    "./cbor": "./web/src/cbor.ts",
+    "./session": "./web/src/session.ts",
+    "./guest": "./web/src/guest.ts",
+    "./iframe": "./web/src/iframe.ts",
+    "./wasm": "./web/src/wasm.ts",
+    "./strict": "./web/src/strict.ts",
+    "./admission": "./web/src/admission.ts"
+  },
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "build": "pnpm generate && pnpm typecheck && node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test web/test/*.test.ts spec/*.test.mjs crates/flow-meter/tests/*.test.mjs examples/histogram/tests/*.test.mjs",
+    "test:browser": "node --test --test-concurrency=1 web/browser/*.test.mjs spec/*.browser.mjs",
+    "docs:build": "node scripts/docs.mjs build",
+    "docs:dev": "node scripts/docs.mjs dev",
+    "docs:test": "node --test scripts/docs.test.mjs",
+    "coverage": "node scripts/coverage.mjs",
+    "coverage:web": "node scripts/coverage.mjs --web",
+    "coverage:rust": "node scripts/coverage.mjs --rust"
+  },
+  "dependencies": {
+    "@jitl/quickjs-singlefile-cjs-release-sync": "0.32.0",
+    "quickjs-emscripten-core": "0.32.0"
+  },
+  "devDependencies": {
+    "@fontsource/jetbrains-mono": "5.3.0",
+    "@fontsource/space-grotesk": "5.3.0",
+    "@types/node": "26.6.11",
+    "esbuild": "0.28.2",
+    "playwright": "1.65.1",
+    "typescript": "6.0.3",
+    "vitepress": "1.6.4",
+    "wabt": "1.0.39",
+    "vue": "3.5.48",
+    "v8-to-istanbul": "9.3.0",
+    "istanbul-lib-instrument": "6.0.3"
+  }
+}
