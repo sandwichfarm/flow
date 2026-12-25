@@ -5,7 +5,7 @@ import test from 'node:test'
 import { build } from 'esbuild'
 import { plugins, root } from '../../scripts/assets.mjs'
 import { collectCoverage, serve } from './server.mjs'
-import { assemble, engines, launchBrowser, workerPage } from './wasm-fixtures.mjs'
+import { assemble, engines, evaluateWorkers, launchBrowser, unexpectedRequests, workerTests } from './wasm-fixtures.mjs'
 
 const vectors = JSON.parse(await readFile(new URL('../../examples/histogram/vectors.json', import.meta.url)))
 const histogram = await readFile(new URL('../../examples/wat/histogram.wat', import.meta.url), 'utf8')
@@ -134,18 +134,14 @@ async function checkHistogram({ source, ...policy }) {
     ready, retired, counts, sent, signals, closed, revoked }
 }
 
-async function refusals(cases) {
-  const reasons = []
-  for (const { source, options } of cases) {
-    try {
-      const { binding } = await harness.mount(source, options)
-      binding.dispose()
-      reasons.push('accepted')
-    } catch (error) {
-      reasons.push(error.message)
-    }
+async function refusal({ source, options }) {
+  try {
+    const { binding } = await harness.mount(source, options)
+    binding.dispose()
+    return 'accepted'
+  } catch (error) {
+    return error.message
   }
-  return reasons
 }
 
 function admissionCases() {
@@ -168,9 +164,6 @@ function admissionCases() {
     { source: probe({ target: '0x00000008_00024001' }), reason: 'invalid-region' },
     { source: probe({ target: '0x00000008_00000008' }), reason: 'overlapping-regions' },
     { source: probe({ versionNumber: 65537 }), reason: 'version-mismatch' },
-    { source: probe({ version: '(unreachable)' }), reason: 'trap' },
-    { source: probe({ version: '(unreachable)' }), options: { pin: false }, reason: 'trap' },
-    { source: probe({ version: spin }), options: { timeoutMs: 500 }, reason: 'launch-timeout' },
     { source: probe(), options: { override: { digest: 'c'.repeat(64) } }, reason: 'digest-verification-failed' },
     { source: probe(), options: { override: { digest: 'bad' } }, reason: 'Invalid Wasm options' },
     { source: probe(), options: { override: { signal: {} } }, reason: 'Invalid Wasm options' },
@@ -178,6 +171,26 @@ function admissionCases() {
     { source: probe(), options: { pin: false, execution: 'other' }, reason: 'Invalid Wasm execution policy' },
     { source: probe(), options: { timeoutMs: -1 }, reason: 'Invalid Wasm timeout' },
   ]
+}
+
+async function abortDuringConstruction(source) {
+  const Native = globalThis.Worker
+  const controller = new AbortController()
+  let url
+  globalThis.Worker = class extends Native {
+    constructor(...args) {
+      super(...args)
+      url = args[0]
+      controller.abort()
+    }
+  }
+  try {
+    const launch = harness.mount(source, { override: { signal: controller.signal } })
+    const [outcome] = await Promise.allSettled([launch])
+    return { url, error: outcome.reason?.name }
+  } finally {
+    globalThis.Worker = Native
+  }
 }
 
 async function faults({ good, cases }) {
@@ -366,14 +379,14 @@ async function checkLazyModule(browser, site) {
   } finally {
     resume.resolve()
   }
-  await page.evaluate(async () => {
+  await evaluateWorkers(page, async () => {
     const launches = await Promise.all([harness.mount(null), harness.mount(null, { pin: false })])
     for (const { binding } of launches) binding.dispose()
   })
   assert.equal(loaded.filter(name => name === meter).length, 1)
   await page.unroute(route)
   await page.context().setOffline(true)
-  const outcome = await page.evaluate(checkHistogram, { source: null, pin: false })
+  const outcome = await evaluateWorkers(page, checkHistogram, { source: null, pin: false })
   assert.deepEqual(outcome.closed, ['drained'])
   await page.close()
 }
@@ -386,22 +399,16 @@ for (const engine of engines) {
     t.after(() => browser.close())
     await t.test('Split modules load one local interpreter on first use and reuse it offline',
       () => checkLazyModule(browser, site))
-    const page = await workerPage(browser, site.url)
-    await page.evaluate(installHarness, vectors)
-    await page.context().setOffline(true)
-    const requests = []
-    const workers = new Set()
-    page.on('worker', worker => workers.add(worker.url()))
-    page.on('request', request => requests.push(request.url()))
+    const check = workerTests(t, browser, site.url, page => page.evaluate(installHarness, vectors))
 
-    await t.test('P01 Rust and WAT histogram guests across all policies, including pin overrides', async () => {
+    await check('P01 Rust and WAT histogram guests across all policies, including pin overrides', async page => {
       for (const source of [null, assemble(histogram)]) {
         for (const policy of [
           { pin: true }, { pin: false }, { pin: true, execution: 'interpreter' },
           { pin: false, execution: 'interpreter' },
           { pin: false, execution: 'metered' }, { pin: true, execution: 'metered' },
         ]) {
-          const outcome = await page.evaluate(checkHistogram, { source, ...policy })
+          const outcome = await evaluateWorkers(page, checkHistogram, { source, ...policy })
           const counts = [1, 0, 2].map(i => {
             const { start, nonzero } = vectors.blocks[i]
             return { start, nonzero }
@@ -415,27 +422,51 @@ for (const engine of engines) {
       }
     })
 
-    await t.test('W01 static and dynamic admission refusals', async () => {
-      const cases = admissionCases()
-      const reasons = await page.evaluate(refusals, cases)
-      cases.forEach(({ reason }, i) => assert.match(reasons[i], new RegExp(reason), 'case ' + i))
+    await check('W01 static and dynamic admission refusals', async page => {
+      for (const { reason, source, options } of admissionCases()) {
+        const message = await evaluateWorkers(page, refusal, { source, options })
+        assert.match(message, new RegExp(reason), 'Expected ' + reason + ' for ' + source.digest)
+      }
     })
 
-    await t.test('W02 failures are terminal while a sibling returns exact 4096-byte results', async () => {
+    await check('W01 startup traps reach the host on every execution path', async page => {
+      const source = probe({ version: '(unreachable)' })
+      for (const options of [{ pin: true }, { pin: false }, { execution: 'interpreter' }]) {
+        const reason = await evaluateWorkers(page, refusal, { source, options })
+        assert.equal(reason, 'Wasm launch failed (trap)', JSON.stringify(options))
+      }
+    })
+
+    await check('W01 the real deadline terminates a pinned loop during admission', async page => {
+      const source = probe({ version: spin })
+      const reason = await evaluateWorkers(page, refusal, { source, options: { timeoutMs: 500 } })
+      assert.equal(reason, 'Wasm launch failed (launch-timeout)')
+    })
+
+    await check('A launch canceled in the constructor authorizes only its actual worker Blob', async page => {
+      const { url, error } = await evaluateWorkers(page, abortDuringConstruction, probe())
+      assert.equal(error, 'AbortError')
+      const { trusted } = await page.evaluate(() => workerAudit())
+      assert.deepEqual(trusted, [url])
+      const unrelated = ['blob:' + site.url + '/other', site.url + '/wasm.js', 'blob:https://example.invalid/foo']
+      assert.deepEqual(unexpectedRequests(site.url, trusted, [url, ...unrelated]), unrelated)
+    })
+
+    await check('W02 failures are terminal while a sibling returns exact 4096-byte results', async page => {
       const cases = invocationCases()
-      const outcomes = await page.evaluate(faults, { cases, good: probe() })
+      const outcomes = await evaluateWorkers(page, faults, { cases, good: probe() })
       const expected = cases.map(({ reason }) => ({ exact: true, results: 0, revoked: [reason] }))
       assert.deepEqual(outcomes, expected)
     })
-    await t.test('A queued launch expires independently and the full metered allowance recovers', async () => {
-      const reasons = await page.evaluate(saturation, { stalled: probe({ version: spin }), good: probe() })
+    await check('A queued launch expires independently and the full metered allowance recovers', async page => {
+      const reasons = await evaluateWorkers(page, saturation, { stalled: probe({ version: spin }), good: probe() })
       assert.deepEqual(reasons, [
         ...Array(4).fill('Wasm launch failed (launch-timeout)'),
         'Wasm queue timeout', 'Wasm admission budget exceeded',
       ])
     })
-    await t.test('Lifecycle errors and duplicate disposal release each worker exactly once', async () => {
-      const result = await page.evaluate(lifecycle, { source: probe(), stalled: probe({ version: spin }) })
+    await check('Lifecycle errors and duplicate disposal release each worker exactly once', async page => {
+      const result = await evaluateWorkers(page, lifecycle, { source: probe(), stalled: probe({ version: spin }) })
       assert.deepEqual(result, {
         notifications: [['worker-error'], ['worker-message-error']],
         unavailable: 'Wasm launch failed (worker-unavailable)', aborted: 'AbortError',
@@ -443,9 +474,5 @@ for (const engine of engines) {
         clean: true,
       })
     })
-    // Some engines report local Blob worker creation as a request.
-    const network = requests.filter(url => !url.startsWith('blob:' + site.url + '/') || !workers.has(url))
-    assert.deepEqual(network, [])
-    assert.equal(page.frames().length, 1)
   })
 }

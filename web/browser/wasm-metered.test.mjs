@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { serve } from './server.mjs'
-import { assemble, engines, launchBrowser, workerPage } from './wasm-fixtures.mjs'
+import { assemble, engines, evaluateWorkers, launchBrowser, workerTests } from './wasm-fixtures.mjs'
 
 const descriptor = '{"abi":65536,"profile":"lab/1","name":"Reducer","role":"analysis"}'
 // Independent Ready bytes for lab/1, minor 0, capacity 2, maxBytes 65536.
@@ -149,7 +149,7 @@ async function parity(page) {
     { pin: true }, { pin: false }, { execution: 'interpreter' },
     { execution: 'metered' }, { execution: 'metered', pin: true },
   ]) {
-    const observed = await page.evaluate(execute, { source, blocks, ...policy })
+    const observed = await evaluateWorkers(page, execute, { source, blocks, ...policy })
     assert.deepEqual(observed, wanted)
   }
 }
@@ -157,7 +157,7 @@ async function parity(page) {
 async function exhaustion(page) {
   for (const slot of ['version', 'region']) {
     const source = guest({ [slot]: loop })
-    const answer = await page.evaluate(execute, { source, execution: 'metered' })
+    const answer = await evaluateWorkers(page, execute, { source, execution: 'metered' })
     assert.match(answer.refused, /exhaustion/)
   }
   const blocks = vectors().slice(0, 1)
@@ -166,7 +166,7 @@ async function exhaustion(page) {
     ['work', bulk('memory.copy')], ['work', bulk('memory.fill')],
   ]) {
     const source = guest({ [action]: operation })
-    const outcome = await page.evaluate(execute, { source, execution: 'metered', action, blocks })
+    const outcome = await evaluateWorkers(page, execute, { source, execution: 'metered', action, blocks })
     assert.deepEqual(outcome.revoked, ['exhaustion'], action + ' ' + operation)
     assert.deepEqual(outcome.results, [])
   }
@@ -182,13 +182,13 @@ async function expansion(page) {
   assert.ok(WebAssembly.validate(bytes))
   const blocks = vectors().slice(0, 1)
   for (const policy of [{ pin: true }, { execution: 'interpreter' }]) {
-    const observed = await page.evaluate(execute, { source: oversized, blocks, ...policy })
+    const observed = await evaluateWorkers(page, execute, { source: oversized, blocks, ...policy })
     assert.deepEqual(observed.results, [blocks[0].result])
   }
   for (const policy of [
     { pin: false }, { pin: 'a'.repeat(64) }, { pin: true, execution: 'metered' }, { execution: 'metered' },
   ]) {
-    const outcome = await page.evaluate(execute, { source: oversized, blocks, ...policy })
+    const outcome = await evaluateWorkers(page, execute, { source: oversized, blocks, ...policy })
     assert.deepEqual(outcome, { refused: 'Wasm launch failed (admission-limit)' })
   }
 }
@@ -203,12 +203,12 @@ async function terminal(page) {
     ['(return (i32.const -8))', 'unknown-status'],
   ]) {
     const source = guest({ work })
-    const observed = await page.evaluate(execute, { source, execution: 'metered', action, blocks })
+    const observed = await evaluateWorkers(page, execute, { source, execution: 'metered', action, blocks })
     assert.deepEqual(observed.revoked, [reason])
     assert.deepEqual(observed.results, [])
   }
   const forged = guest({ global: '(global (export "__flow_fuel") (mut i64) (i64.const 1000000))' })
-  const rejected = await page.evaluate(execute, { source: forged, execution: 'metered' })
+  const rejected = await evaluateWorkers(page, execute, { source: forged, execution: 'metered' })
   assert.match(rejected.refused, /invalid-module/)
 }
 
@@ -218,11 +218,10 @@ for (const engine of engines) {
     t.after(() => host.close())
     const browser = await launchBrowser(engine)
     t.after(() => browser.close())
-    const page = await workerPage(browser, host.url)
-    await page.context().setOffline(true)
-    await t.test('Control flow, fixed tables, state and bulk memory match the integer oracle', () => parity(page))
-    await t.test('Every entry and variable-cost bulk operation exhausts its own allowance', () => exhaustion(page))
-    await t.test('Traps and forged meter controls fail without another execution path', () => terminal(page))
-    await t.test('An oversized verified copy refuses a valid guest without retry', () => expansion(page))
+    const check = workerTests(t, browser, host.url)
+    await check('Control flow, fixed tables, state and bulk memory match the integer oracle', parity)
+    await check('Every entry and variable-cost bulk operation exhausts its own allowance', exhaustion)
+    await check('Traps and forged meter controls fail without another execution path', terminal)
+    await check('An oversized verified copy refuses a valid guest without retry', expansion)
   })
 }
