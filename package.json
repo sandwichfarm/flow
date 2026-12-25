@@ -25,6 +25,7 @@
   "scripts": {
     "generate": "node scripts/generate.mjs",
     "build": "pnpm generate && pnpm typecheck && node scripts/build.mjs",
+    "pack:browser": "node scripts/pack-browser.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test web/test/*.test.ts spec/*.test.mjs crates/flow-meter/tests/*.test.mjs examples/histogram/tests/*.test.mjs",
     "test:browser": "node --test --test-concurrency=1 web/browser/*.test.mjs spec/*.browser.mjs",

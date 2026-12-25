@@ -2,6 +2,22 @@
 
 The host decides which bytes to admit and owns the clock, work queue and teardown. This guide uses the same one-block host that runs the <a href="/lab/" target="_self" rel="external">processor lab</a>.
 
+## Install the browser host
+
+The [repository](https://github.com/sandwichfarm/flow/pull/1) builds a standalone archive. Run `pnpm build` and `pnpm pack:browser`, or unpack the `flow-browser` CI artifact. In your own project install the resulting archive once.
+
+```sh
+npm install --offline --ignore-scripts /path/to/flow-browser.tgz
+```
+
+```js
+import { connect } from '@sandwichfarm/flow/session'
+import { mountIframe } from '@sandwichfarm/flow/iframe'
+import { mountWasm } from '@sandwichfarm/flow/wasm'
+```
+
+Bundle the ES modules and all referenced chunks with your application. They include the validator and the restricted interpreter. These imports let you implement the [binding and scheduling steps](../spec/host.md) yourself. The walkthrough below runs from a source checkout and uses the lab’s existing host.
+
 ## Prepare a page
 
 Use a secure browser context over HTTPS or loopback. The reference loader requires a connected container and an explicit content security policy in the embedding head. Install the policy before creating any guest.

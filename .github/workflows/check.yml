@@ -43,6 +43,8 @@ jobs:
         run: |
           pnpm build
           cargo run --locked -p flow-meter --bin flow-validate -- target/wasm32-unknown-unknown/release/flow_histogram.wasm
+      - name: Install the release archive and check every typed entry point offline
+        run: pnpm pack:browser
       - name: Check binary records and guest interoperability
         run: pnpm test
       - name: Exercise all browser engines offline

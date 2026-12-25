@@ -26,6 +26,16 @@ pnpm docs:dev
 
 Open the lab in the preview to run an editable document and compare both projections. The [hosting walkthrough](spec/host.md) covers embedding in another application. Serve the generated ES modules in `dist/` together, including the split chunks. The source entry points can also be imported directly by TypeScript-aware bundlers after `pnpm generate`.
 
+### Use the host in another application
+
+After `pnpm build`, run `pnpm pack:browser`. This creates `dist/flow-browser.tgz` with the ES modules, declarations, license and notices. The command installs the archive in an empty project offline, type-checks all ten entry points and sends a binary record through the installed codec. The same archive ships in the `flow-browser` CI artifact.
+
+```sh
+npm install --offline --ignore-scripts /path/to/flow-browser.tgz
+```
+
+Import `connect` from `@sandwichfarm/flow/session`, `mountIframe` from `@sandwichfarm/flow/iframe` or `mountWasm` from `@sandwichfarm/flow/wasm`. Configure your browser bundler to include the split chunks. The archive has no runtime package dependencies. It requires no public registry release.
+
 ## Build a compiled guest
 
 The [guest crate](crates/flow-guest) supplies callbacks and mailbox exports. A host can validate a guest without executing application work. The minimal build below compiles the histogram with a fixed memory size and checks the result offline.
