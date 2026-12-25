@@ -45,7 +45,19 @@ const anchors = {
     ['const bits = guest.flow_region(kind)', 'region', 'region-ok'],
   ],
 }
-const mark = stage => stage ? 'globalThis.postMessage({checkpoint:"' + stage + '"});' : ''
+function marker(kind, stage) {
+  if (!stage || kind === 'sync-plain') return ''
+  if (kind === 'delayed') return 'globalThis.launchStage="' + stage + '";'
+  return 'globalThis.postMessage({checkpoint:"' + stage + '"});'
+}
+
+function bootstrap(kind) {
+  const first = marker(kind, 'script')
+  if (kind !== 'delayed') return first
+  // Avoid intermediate posts on healthy launches. An outstanding async task
+  // leaves the worker's event loop free to report where it stopped making progress.
+  return first + 'setTimeout(() => postMessage({checkpoint:"pending-" + globalThis.launchStage}), 1000);'
+}
 
 // Compare separately selected worker builds. Every case keeps the same
 // validation, checked input bytes, private worker and wall deadline.
@@ -54,13 +66,14 @@ function compileVariant(text, kind) {
     assert.equal(text.split(before).length, 2, 'Expected exactly one ' + before)
     text = text.replace(before, after)
   }
-  if (kind === 'sync-guest' || kind === 'sync-all') {
+  const all = kind === 'sync-all' || kind === 'sync-plain'
+  if (kind === 'sync-guest' || all) {
     for (const name of ['bytes', 'program']) {
       change('(await WebAssembly.instantiate(' + name + ')).instance',
         'new WebAssembly.Instance(new WebAssembly.Module(' + name + '))')
     }
   }
-  if (kind === 'sync-all') {
+  if (all) {
     change('await WebAssembly.instantiate(interpreter)', 'new WebAssembly.Instance(interpreter)')
   }
   return text
@@ -69,15 +82,16 @@ function compileVariant(text, kind) {
 async function tracedWorker(kind) {
   const result = await build({
     entryPoints: ['web/src/wasm/worker.ts'], bundle: true, minify: true,
-    write: false, format: 'iife', target: 'es2022', banner: { js: mark('script') },
+    write: false, format: 'iife', target: 'es2022', banner: { js: bootstrap(kind) },
     plugins: [{
       name: 'launch-checkpoints',
       setup(builder) {
         builder.onLoad({ filter: /\/wasm\/(worker|engine|direct)\.ts$/ }, async ({ path }) => {
           let contents = await readFile(path, 'utf8')
-          for (const [needle, before, after] of anchors[basename(path)]) {
+          const checkpoints = kind === 'sync-plain' ? [] : anchors[basename(path)]
+          for (const [needle, before, after] of checkpoints) {
             assert.equal(contents.split(needle).length, 2, 'Expected exactly one ' + needle)
-            contents = contents.replace(needle, mark(before) + needle + ';' + mark(after))
+            contents = contents.replace(needle, marker(kind, before) + needle + ';' + marker(kind, after))
           }
           if (basename(path) === 'engine.ts') contents = compileVariant(contents, kind)
           return { loader: 'ts', contents }
@@ -183,6 +197,7 @@ async function exercise({ kind, policy, fixture, traced, reduced, pin, execution
 }
 
 async function runPlan(input) {
+  if (input.repro) return workerCompilationProbe(input.repro)
   if (!input.steps) return exercise(input)
   const { kind, steps, traced } = input
   const started = performance.now()
@@ -234,22 +249,28 @@ async function waves() {
   for (const policy of ['direct', 'metered', 'interpreter']) {
     steps.push({ fixture: trap, policy, expected: 'trap' })
   }
-  return ['traced', 'stock', 'sync-guest', 'sync-all'].map(kind => ({
+  const builds = ['traced', 'stock', 'sync-plain', 'delayed', 'sync-guest', 'sync-all'].map(kind => ({
     kind, label: kind + '/sequential', expected: 'passed', steps,
   }))
+  const independent = ['async', 'sync'].map(repro => ({
+    repro, label: 'standalone/' + repro, expected: 'passed',
+  }))
+  return [...builds, ...independent]
 }
 
 const rows = wave ? await waves() : isolated
 const builds = new Map()
 for (const { kind } of rows) {
-  if (kind !== 'stock' && kind !== 'bare' && !builds.has(kind)) builds.set(kind, await tracedWorker(kind))
+  if (kind && kind !== 'stock' && kind !== 'bare' && !builds.has(kind)) builds.set(kind, await tracedWorker(kind))
 }
 function plan(row) {
+  if (row.repro) return row
   return { ...row, traced: builds.get(row.kind), reduced }
 }
 
 const reduced = '(' + reducedWorker.toString() + ')()'
 const host = await browserSource('wasm', true)
+const standalone = await readFile('web/browser/wasm-worker-repro.js', 'utf8')
 const outcomes = []
 function record(index, result) {
   assert.equal(index, outcomes.length)
@@ -269,11 +290,11 @@ async function attached() {
       let timer
       try {
         await page.goto(site.url)
-        await page.addScriptTag({ content: host })
+        await page.addScriptTag({ content: row.repro ? standalone : host })
         await page.context().setOffline(true)
         const expiry = Promise.withResolvers()
         timer = setTimeout(() => expiry.reject(Error('Browser deadline in ' + row.label)), 14000)
-        await page.addScriptTag({ content: exercise.toString() })
+        if (!row.repro) await page.addScriptTag({ content: exercise.toString() })
         const result = await Promise.race([
           page.evaluate(runPlan, plan(row)), expiry.promise,
         ])
@@ -311,10 +332,13 @@ function loopback(done) {
       'Content-Security-Policy': "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self'",
     }).end(text)
     const index = outcomes.length
-    if (request.method === 'GET' && request.url === path + 'host.js') return send('text/javascript', host)
+    if (request.method === 'GET' && request.url === path + 'host.js') {
+      return send('text/javascript', rows[index].repro ? standalone : host)
+    }
     if (request.method === 'GET' && request.url === path + 'exercise.js') {
       const input = JSON.stringify(plan(rows[index]))
-      return send('text/javascript', exercise.toString() + '\n' + runPlan.toString() + '\n;(' + reportNative + ')(' + index + ',' + input + ',' + rows.length + ')')
+      const runner = rows[index].repro ? '' : exercise.toString()
+      return send('text/javascript', runner + '\n' + runPlan.toString() + '\n;(' + reportNative + ')(' + index + ',' + input + ',' + rows.length + ')')
     }
     if (request.method === 'GET' && request.url === path + index) {
       return send('text/html', '<!doctype html><script src="host.js"></script><script src="exercise.js"></script>')
