@@ -28,7 +28,9 @@ cargo run --locked -p flow-meter --bin flow-validate -- \
   target/wasm32-unknown-unknown/release/flow_histogram.wasm
 ```
 
-Check that the reported descriptor names `flow.histogram/1` with role `analysis`. This command checks admission and runtime initialization. A separate [conformance pass](../spec/conformance.md) checks output and failure behavior.
+Check that the reported descriptor names `flow.histogram/1` with role `analysis`. This command checks the original module and initializes the native interpreter. A separate [conformance pass](../spec/conformance.md) checks output and failure behavior.
+
+Before browser deployment, check the selected execution policy on the target engine. The default for an unpinned guest is `metered`. Its [instrumented copy](../spec/wasm.md#verified-instrumentation) must fit within 16 MiB and pass an independent audit. A successful `flow-validate` run gives no guarantee that these checks will pass. Never retry a refused launch under another policy.
 
 To run your locally compiled guest in the lab, build the [site from the same checkout](./deploy.md#build-locally). The site build bundles the example produced by `pnpm generate`. Run generation again after changing the Rust source. Each new artifact needs an independent host admission decision.
 

@@ -101,6 +101,8 @@ For both untrusted policies use a single allowance for setup and a fresh allowan
 | Open, Signal or Close | 8,000,000 each | Regions 0 and 1, operation, regions 0 and 1 |
 | Work | `min(96000000, max(8000000, 24000 × count))` | Regions 0 and 1, operation, regions 0 and 1 |
 
+The table gives the sequence for a successful call. A host may stop the sequence as soon as it detects failure. Any final region queries share the same allowance even if the operation failed. Always recheck both regions before accepting a result.
+
 Use the validated tick count from the host request before writing guest memory. Compute the product without overflow. For example, 333 ticks receive 8,000,000 units, 334 receive 8,016,000 and 4,000 or more receive 96,000,000. Terminate on exhaustion, failed validation or a changed memory buffer, including detachment on a zero-page growth request. Discard a late result even when a delayed watchdog has yet to fire.
 
 Each browser pool belongs to one module instance. A validator has at most 64 MiB of outer linear memory. In interpreter mode that includes the guest's fixed memory. In the other two modes validation is transient and the browser engine allocates guest memory separately. Sixteen interpreter instances can therefore occupy 1 GiB of outer memory, including their guest allocations. Four concurrent direct launches can add 256 MiB of transient validator capacity. Instrumented launches also need a private program snapshot of up to 16 MiB apiece outside the validator while compiling.

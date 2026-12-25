@@ -55,7 +55,9 @@ Strict source runs as a strict-mode JavaScript script. Use ordinary control flow
 
 The block input and output are private `Uint8Array` views. Missing input is a zero-length view. Input is logically immutable. Output starts zeroed and has exactly the requested byte length. Use each view's offset and length. Views are borrowed for this call alone. A guest retaining data MUST copy it into its own budget. The binding MUST isolate the committed output before reuse.
 
-`window.flow.signal(meta, data?)` queues a profile value and optional `Uint8Array`. A true return means local acceptance. It does not confirm delivery. False means no admission, including before activation or after withdrawal. The binding holds emissions during a callback. After success it emits them in order, after Ready for `open` and before Result for `process`. A rejected or malformed emission can fault the session. A Signal grants no access to any service.
+`window.flow.signal(meta, data?)` queues a profile value and optional `Uint8Array`. A true return means local acceptance. It does not confirm delivery. False means no admission. The function returns false until the binding has both registration and Open, and again after withdrawal.
+
+Inside `open`, an accepted emission returns true and stays queued. The binding holds emissions during each callback and discards them on failure. On success it sends them in order, after Ready for `open` and before Result for `process`. The host MUST validate Ready before processing the queued Signals. A rejected or malformed emission can fault the session. A Signal grants no access to any service.
 
 ## Strict document grammar
 

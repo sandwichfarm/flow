@@ -29,7 +29,7 @@ The <a href="/rustdoc/flow_guest/macro.export.html" rel="external" target="_self
 | −3 | `Space` | Refuse work outside memory or negotiated limits |
 | −4 | `Failed` | Surface the processor failure |
 
-Unknown negative codes, traps, invalid offsets and exhausted execution budgets are terminal. Host-side error values are separate from the four guest status codes.
+Every negative guest return ends the session, including all four codes above. Traps, invalid offsets and exhausted execution budgets are also terminal. Discard the whole output and retire the instance without another call, even for Close. Host-side error values are separate from the four guest status codes.
 
 ## Native host sequence
 

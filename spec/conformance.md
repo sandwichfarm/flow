@@ -38,9 +38,13 @@ The host MUST check the total against the count. For conformance, compare every 
 | --- | --- |
 | [CBOR values](../vectors/cbor.json) | Decode each valid `hex`, check its value where provided and require byte-identical re-encoding. Reject every invalid item. The byte-string case decodes to `00 ff 10 80` |
 | [Browser records](../vectors/wire.json) | Read each valid `record` with optional `dataHex` and require exactly the supplied `hex`. Decode independently. Reject each invalid frame. These are isolated framing cases, so an arbitrary positive work ID can appear |
-| [Session traces](../vectors/session.json) | Open using the fixed bytes. In each valid trace accept Ready, issue the two Work records and attempt a third. If requested, cancel 1. Inject each named reply and compare cumulative delivery, retirement, remaining slots and closure. Use the separate `replay` object for C05 |
+| [Session traces](../vectors/session.json) | Open using the fixed bytes. Reject each `invalid` frame in a separate session. For each entry in `traces`, accept Ready, issue the two Work records and attempt a third. If requested, cancel 1. Inject each named reply and compare cumulative delivery, retirement, credit and closure. Use the separate `replay` object for C05 |
 | [Histogram ABI](../examples/histogram/vectors.json) | Compare exact setup bytes, Signal and Work inputs, nonzero counters and guest error codes. Use a fresh instance for each failure case, entering its specified initial state first |
 | [Full session](./examples.json) | Run the six-pixel sequence in both projections, then its negative cases. `reject` means invalid bytes, `ignore` means no observable transition, `fail` means refuse delivery and stop the session |
+
+The reference SDK uses the exact `closed` strings in the fixtures and retains slots for staged results. Other hosts compare the cause of closure and account for credit under the [core rules](./core.md). For example, in `C03-ordered` a host can report `available` as one while holding Result 2 for delivery, provided it still charges the retained bytes. The third request before any reply must still encounter backpressure.
+
+`C04-stale` and `C04-retired` deliberately inject both Result and Retired for one cancelled request to exercise host duplicate handling. Guests MUST NOT send both. A recognized duplicate cannot produce a second delivery, retirement or refund. Ignore well-formed stale generations. An unrecognized reply in the current generation ends the session.
 
 The JSON [setup schema](./metadata.schema.json) and [descriptor schema](./descriptor.schema.json) use [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/json-schema-core). They check shape after parsing. Implement byte limits, duplicate detection, canonical encodings, field relationships and state transitions separately.
 
@@ -56,6 +60,10 @@ The JSON [setup schema](./metadata.schema.json) and [descriptor schema](./descri
 | C04 | Cancel, inject old-generation traffic and race late Result against retirement | Suppress delivery. Keep credit until actual retirement. A skipped stateful interval requires reset. A seek cannot consume an older result |
 | C05 | Start counter `v = 1`. Each same-tick control `x` sets `v = 2v + x`. Emit one byte, increment and save `v` | Controls 2 then 3 give byte 11 and checkpoint 12. Reversed controls give 12 and 13. Restore 12 into a fresh binding, apply 3 then 2 and expect 56 and 57 |
 | C06 | Fault while a dependent result is staged | Visible terminal failure. Discard staged output, invalidate affected dependencies and leave unrelated instances usable |
+
+For C05, run the `replay.cases` entries in order, each on a fresh binding with the specified generation. Set Open `config` to `seed` or to the saved checkpoint from the zero-based case named by `restore`. Thus `restore: 0` supplies 12. The reference browser fixture offers `demo.counter/1` with `minor = 2`, `rate = 30`, `capacity = 2` and `maxBytes = 32`. After Ready, send the listed integer Signals in order, then Work at the supplied `start` and `count`.
+
+Compare both `output` and `checkpoint`. The browser fixture requests one output byte and reads the incremented checkpoint from Result metadata. Other projections can expose the same two observations through a test processor. For example, a Wasm test processor could return two raw bytes, the emitted byte followed by the checkpoint. Wasm Work has no Result metadata.
 
 Exercise deadline expiry with the timer callback delayed until after an answer arrives. Withdrawal inside a delivery callback must suppress further staged delivery. Test byte pressure independently of slot pressure. Test the final representable tick, ordinal exhaustion, malformed profile data and idempotent disposal.
 
@@ -103,6 +111,6 @@ cargo run --locked -p flow-meter --bin flow-validate -- \
   target/wasm32-unknown-unknown/release/flow_histogram.wasm
 ```
 
-The validator inspects and instantiates the module under limits. It checks version and regions. It cannot certify the publisher, profile arithmetic or the application's authorization.
+The validator checks admission of the original module and initializes the native interpreter, including version and region checks. It cannot certify the publisher, profile arithmetic or the application's authorization. For browser deployment, check the selected execution policy separately. The reference browser SDK defaults to `metered` for unpinned guests. This policy requires a verified execution copy within 16 MiB and successful initialization on the target engine. Admission refusal is terminal.
 
 A report SHOULD include fixture revision, exact artifact digest, runner versions, enforcement settings, observed trace and reproduction command for each failed case. Distinguish passed, failed, unsupported and untested cases. Separate resource measurements from correctness. A faster wrong result still fails.

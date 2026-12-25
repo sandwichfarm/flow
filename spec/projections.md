@@ -19,7 +19,7 @@ Write the smallest useful request and answer on paper. Choose a versioned identi
 | Equivalence | Integer overflow policy, floating-point rounding, permitted tolerance and reference outputs |
 | Failure | Validation errors, missing output, dependency cancellation, recovery and what the user sees |
 
-For interoperability, use features every target projection can express. The browser can return optional result metadata. Wasm Work returns raw bytes only. If the profile needs summary data in both, define a bounded result structure or an ordered Signal exchange that fits each projection. Specify the exact output length before dispatch. Include setup and diagnostic traffic in the resource budget.
+For interoperability, use features every target projection can express. When sizing Work metadata for both projections, include the [browser map overhead](./wasm.md#operations). The browser can return optional result metadata. Wasm Work returns raw bytes only. If the profile needs summary data in both, define a bounded result structure or an ordered Signal exchange that fits each projection. Specify the exact output length before dispatch. Include setup and diagnostic traffic in the resource budget.
 
 ### Example of a profile decision
 

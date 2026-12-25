@@ -90,6 +90,8 @@ The first call supplies exactly the encoded [Open map](./core.md), without prefi
 
 Enforce the [core interval](./core.md). Require `M ≤ 65536` and both `I` and `O` at most negotiated `maxBytes`. Starting at byte 24 write only the encoded profile value, corresponding to the browser Work map's optional `value` field. If absent, `M = 0`. Zero-pad to `P = 24 + align8(M)`. Write exactly `I` bytes at `P`. Require `inputLength = P + I`. A successful call MUST return `O` with only the raw result bytes. There is no result header, metadata or padding.
 
+The [browser Work map](./wire.md) must fit the CBOR limits as a whole. With `value` present, the map adds 19 bytes plus the encoded unsigned `outputBytes` value, four items and one level of nesting. A profile value of at most 65,512 encoded bytes, 16,380 items and depth 23 fits for every legal output length. These are sufficient bounds for portability. The mailbox alone permits the full CBOR limits for the profile value. The reference browser SDK checks the map before dispatching to either an iframe or a Wasm guest.
+
 The [same six pixels](./examples.json) as the [browser example](./wire.md) have this complete 30-byte Work input.
 
 ```text
@@ -118,7 +120,9 @@ Supply zero input bytes and require a zero return. A clean host MAY call this on
 | −3 | Insufficient space |
 | −4 | Processor failure |
 
-Reject every other negative return as an unknown status. Never interpret negative values as unsigned lengths. A trap, resource failure, invalid status, invalid output or missing deadline ends the session. A host runtime may use private diagnostics, including its own numeric codes. Those codes are outside the guest ABI.
+Every negative `flow_call` return ends the session, including −1 through −4. Treat other negative values as unknown errors. Never interpret a negative value as an unsigned length. A trap, resource failure, invalid output or missed deadline also ends the session. On failure discard the entire output. The host MUST NOT invoke `flow_call` on that instance again, even for Close.
+
+A host runtime may use private diagnostics, including its own numeric codes. Those codes are outside the guest ABI.
 
 Cancellation before entry may remove queued work and retire it as skipped. Once inside a call, invalidate delivery and wait for checked completion or terminate the executor. A completed call can have advanced state. Apply the [reset and retirement rules](./core.md) before resuming dependent work. The ABI has no reentrant Cancel, Result or Ready entry point.
 
