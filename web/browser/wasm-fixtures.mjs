@@ -141,7 +141,7 @@ export function workerTests(t, browser, url, prepare) {
   })
 }
 
-function artifact(bytes) {
+export function artifact(bytes) {
   return {
     bytes: Buffer.from(bytes).toString('base64'),
     digest: createHash('sha256').update(bytes).digest('hex'),

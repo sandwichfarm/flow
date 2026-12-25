@@ -52,10 +52,10 @@ jobs:
         run: pnpm test:browser
       - name: Check WebKit worker launch phases under Playwright
         if: ${{ !cancelled() && steps.engines.outcome != 'skipped' }}
-        run: timeout 120 node web/browser/wasm-webkit-probe.mjs
+        run: timeout 120 node web/browser/wasm-webkit-probe.mjs --wave
       - name: Check WebKit worker launch phases without the inspector
         if: ${{ !cancelled() && steps.engines.outcome != 'skipped' }}
-        run: timeout 120 node web/browser/wasm-webkit-probe.mjs --native
+        run: timeout 120 node web/browser/wasm-webkit-probe.mjs --wave --native
       - name: Verify the local documentation lab
         run: |
           pnpm docs:build

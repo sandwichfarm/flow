@@ -1,5 +1,5 @@
 // Run from the FLOW checkout after pnpm build.
-// node web/browser/wasm-webkit-probe.mjs [--native]
+// node web/browser/wasm-webkit-probe.mjs [--native] [--wave]
 // A fixed matrix, never a retry. Each row has an independent page and a real
 // eight-second deadline. Keep the original result even if another row passes.
 import assert from 'node:assert/strict'
@@ -17,30 +17,14 @@ const local = file => import(pathToFileURL(resolve(file)))
 const require = createRequire(resolve('package.json'))
 const { build } = require('esbuild')
 const { webkit } = require('playwright')
-const { assemble, launchBrowser } = await local('web/browser/wasm-fixtures.mjs')
+const { artifact, assemble, launchBrowser } = await local('web/browser/wasm-fixtures.mjs')
 const { browserSource } = await local('scripts/assets.mjs')
-const vectors = JSON.parse(await readFile('examples/histogram/vectors.json', 'utf8'))
-const native = process.argv[2] === '--native'
-assert.equal(process.argv.length, native ? 3 : 2)
+const { admissionCases, histogram, probe } = await local('web/browser/wasm-guest.mjs')
+const args = new Set(process.argv.slice(2))
+const native = args.delete('--native')
+const wave = args.delete('--wave')
+assert.deepEqual([...args], [])
 if (native) assert.equal(process.platform, 'linux', 'The no-inspector probe requires headless WPE on Linux')
-
-// Use the same W01 binary, including inert data and all three entry points.
-function guest(op) {
-  const descriptor = JSON.stringify(JSON.stringify(vectors.descriptor))
-  const ready = vectors.readyHex.replace(/../g, byte => '\\' + byte)
-  return assemble([
-    '(module (@custom "flow.descriptor" ' + descriptor + ') (memory (export "memory") 5 5)',
-    '(global (mut i64) (i64.const 0)) (data (i32.const 147456) "' + ready + '")',
-    '(func (export "flow_version") (result i32) ' + op + ' i32.const 65536)',
-    '(func (export "flow_region") (param i32) (result i64)',
-    '  i64.const 0x00020018_00024000 global.get 0 i64.add i64.const 0x00020018_00000000 local.get 0 select)',
-    '(func (export "flow_call") (param i32 i32) (result i32)',
-    '  local.get 0 i32.const 1 i32.eq if i32.const ' + vectors.readyHex.length / 2 + ' return end',
-    '  local.get 0 i32.const 5 i32.eq if i32.const 0 return end',
-    '  local.get 0 i32.const 9 i32.eq if i32.const 0 return end',
-    '  i32.const 147456 i32.const 24 i32.const 4096 memory.copy i32.const 4096))',
-  ].join('\n'))
-}
 
 // Inject markers in memory only. Refuse source drift instead of silently
 // dropping a checkpoint. The host supervisor never receives a probe marker.
@@ -58,11 +42,31 @@ const anchors = {
   'direct.ts': [
     ['const buffer = guest.memory.buffer', 'instantiated'],
     ['const version = guest.flow_version()', 'version', 'version-ok'],
+    ['const bits = guest.flow_region(kind)', 'region', 'region-ok'],
   ],
 }
 const mark = stage => stage ? 'globalThis.postMessage({checkpoint:"' + stage + '"});' : ''
 
-async function tracedWorker() {
+// Compare separately selected worker builds. Every case keeps the same
+// validation, checked input bytes, private worker and wall deadline.
+function compileVariant(text, kind) {
+  function change(before, after) {
+    assert.equal(text.split(before).length, 2, 'Expected exactly one ' + before)
+    text = text.replace(before, after)
+  }
+  if (kind === 'sync-guest' || kind === 'sync-all') {
+    for (const name of ['bytes', 'program']) {
+      change('(await WebAssembly.instantiate(' + name + ')).instance',
+        'new WebAssembly.Instance(new WebAssembly.Module(' + name + '))')
+    }
+  }
+  if (kind === 'sync-all') {
+    change('await WebAssembly.instantiate(interpreter)', 'new WebAssembly.Instance(interpreter)')
+  }
+  return text
+}
+
+async function tracedWorker(kind) {
   const result = await build({
     entryPoints: ['web/src/wasm/worker.ts'], bundle: true, minify: true,
     write: false, format: 'iife', target: 'es2022', banner: { js: mark('script') },
@@ -75,6 +79,7 @@ async function tracedWorker() {
             assert.equal(contents.split(needle).length, 2, 'Expected exactly one ' + needle)
             contents = contents.replace(needle, mark(before) + needle + ';' + mark(after))
           }
+          if (basename(path) === 'engine.ts') contents = compileVariant(contents, kind)
           return { loader: 'ts', contents }
         })
       },
@@ -106,13 +111,15 @@ function reducedWorker() {
   }
 }
 
-async function exercise({ kind, policy, fixture, traced, reduced }) {
+async function exercise({ kind, policy, fixture, traced, reduced, pin, execution }) {
   const started = performance.now()
   const events = []
   const note = stage => events.push([Math.round(performance.now() - started), stage])
   const bytes = Uint8Array.from(atob(fixture.bytes), c => c.charCodeAt(0))
-  const create = URL.createObjectURL.bind(URL)
-  if (kind === 'traced') URL.createObjectURL = () => create(new Blob([traced], { type: 'text/javascript' }))
+  const Native = globalThis.Worker
+  const original = URL.createObjectURL
+  const create = original.bind(URL)
+  if (traced) URL.createObjectURL = () => create(new Blob([traced], { type: 'text/javascript' }))
   globalThis.Worker = class extends Worker {
     constructor(...args) {
       super(...args)
@@ -156,8 +163,8 @@ async function exercise({ kind, policy, fixture, traced, reduced }) {
     const { digest } = fixture
     try {
       const binding = await Flow.mountWasm({
-        bytes, digest, applicationPin: policy === 'direct' ? digest : undefined,
-        execution: policy === 'interpreter' ? policy : undefined,
+        bytes, digest, applicationPin: (pin ?? policy === 'direct') ? digest : undefined,
+        execution: execution ?? (policy === 'interpreter' ? policy : undefined),
         timeoutMs: 8000, onRevoked: reason => note('revoked-' + reason),
       })
       binding.dispose()
@@ -166,15 +173,38 @@ async function exercise({ kind, policy, fixture, traced, reduced }) {
       return error.message.match(/^Wasm launch failed \(([a-z-]+)\)$/)?.[1] ?? error.message
     }
   }
-  const outcome = await (kind === 'bare' ? bare() : full())
-  return { outcome, events }
+  try {
+    const outcome = await (kind === 'bare' ? bare() : full())
+    return { outcome, events }
+  } finally {
+    URL.createObjectURL = original
+    globalThis.Worker = Native
+  }
 }
 
-const trap = guest('unreachable')
-const valid = guest('')
+async function runPlan(input) {
+  if (!input.steps) return exercise(input)
+  const { kind, steps, traced } = input
+  const started = performance.now()
+  let slowest = 0
+  let previous
+  for (const [index, step] of steps.entries()) {
+    const result = await exercise({ ...step, kind, traced })
+    const { policy, expected, fixture } = step
+    const elapsed = result.events.at(-1)?.[0]
+    const row = { index, policy, expected, sha256: fixture.digest, elapsed }
+    if (result.outcome !== expected) return { ...result, ...row, previous }
+    slowest = Math.max(slowest, elapsed)
+    previous = row
+  }
+  return { outcome: 'passed', launches: steps.length, slowest, elapsed: Math.round(performance.now() - started) }
+}
+
+const trap = probe({ version: '(unreachable)' })
+const valid = probe()
 assert.equal(trap.digest, '6cfa1208975589eda3a69933509a3c92935a25a24c3917722208356d814f4306')
 const tiny = assemble('(module (func (export "flow_version") (result i32) unreachable))')
-const rows = [
+const isolated = [
   ['traced', 'direct', trap], ['stock', 'direct', trap],
   ['bare', 'direct', tiny], ['bare', 'direct', trap],
   ['traced', 'direct', valid], ['traced', 'metered', trap], ['traced', 'interpreter', trap],
@@ -182,7 +212,42 @@ const rows = [
   kind, policy, fixture, expected: fixture === valid ? 'ready' : 'trap',
   label: [kind, policy, fixture === tiny ? 'tiny' : fixture === trap ? 'W01' : 'normal'].join('/'),
 }))
-const traced = await tracedWorker()
+async function waves() {
+  const file = join(process.env.CARGO_TARGET_DIR ?? 'target', 'wasm32-unknown-unknown/release/flow_histogram.wasm')
+  const rust = artifact(await readFile(file))
+  const steps = []
+  for (const fixture of [rust, assemble(histogram)]) {
+    for (const [pin, execution] of [
+      [true], [false], [true, 'interpreter'], [false, 'interpreter'], [false, 'metered'], [true, 'metered'],
+    ]) {
+      const policy = execution ?? (pin ? 'direct' : 'metered')
+      steps.push({ fixture, pin, policy, execution, expected: 'ready' })
+    }
+  }
+  for (const { source, options, reason } of admissionCases()) {
+    if (options?.override) break
+    const policy = options?.pin === false ? 'metered' : 'direct'
+    steps.push({ fixture: source, policy, expected: reason })
+  }
+  assert.equal(steps.length, 25)
+  assert.equal(steps[23].fixture.digest, '542a147c74f463c92c5147cae6676e981ccfa10403521650b8dba26a8fea153a')
+  for (const policy of ['direct', 'metered', 'interpreter']) {
+    steps.push({ fixture: trap, policy, expected: 'trap' })
+  }
+  return ['traced', 'stock', 'sync-guest', 'sync-all'].map(kind => ({
+    kind, label: kind + '/sequential', expected: 'passed', steps,
+  }))
+}
+
+const rows = wave ? await waves() : isolated
+const builds = new Map()
+for (const { kind } of rows) {
+  if (kind !== 'stock' && kind !== 'bare' && !builds.has(kind)) builds.set(kind, await tracedWorker(kind))
+}
+function plan(row) {
+  return { ...row, traced: builds.get(row.kind), reduced }
+}
+
 const reduced = '(' + reducedWorker.toString() + ')()'
 const host = await browserSource('wasm', true)
 const outcomes = []
@@ -208,8 +273,9 @@ async function attached() {
         await page.context().setOffline(true)
         const expiry = Promise.withResolvers()
         timer = setTimeout(() => expiry.reject(Error('Browser deadline in ' + row.label)), 14000)
+        await page.addScriptTag({ content: exercise.toString() })
         const result = await Promise.race([
-          page.evaluate(exercise, { ...row, traced, reduced }), expiry.promise,
+          page.evaluate(runPlan, plan(row)), expiry.promise,
         ])
         record(index, result)
       } finally {
@@ -229,7 +295,7 @@ async function attached() {
 async function reportNative(index, input, total) {
   let result
   try {
-    result = await exercise(input)
+    result = await runPlan(input)
   } catch (error) {
     result = { outcome: error.message, events: [] }
   }
@@ -247,8 +313,8 @@ function loopback(done) {
     const index = outcomes.length
     if (request.method === 'GET' && request.url === path + 'host.js') return send('text/javascript', host)
     if (request.method === 'GET' && request.url === path + 'exercise.js') {
-      const input = JSON.stringify({ ...rows[index], traced, reduced })
-      return send('text/javascript', exercise.toString() + '\n;(' + reportNative + ')(' + index + ',' + input + ',' + rows.length + ')')
+      const input = JSON.stringify(plan(rows[index]))
+      return send('text/javascript', exercise.toString() + '\n' + runPlan.toString() + '\n;(' + reportNative + ')(' + index + ',' + input + ',' + rows.length + ')')
     }
     if (request.method === 'GET' && request.url === path + index) {
       return send('text/html', '<!doctype html><script src="host.js"></script><script src="exercise.js"></script>')
