@@ -226,6 +226,8 @@ function invocationCases() {
     { source: infinite, options: { pin: false, execution: 'metered' }, reason: 'exhaustion' },
     { source: probe({ work: '(drop (memory.grow (i32.const 0)))' }),
       options: { pin: false, execution: 'metered' }, reason: 'memory-replaced' },
+    { source: probe({ work: '(drop (memory.grow (i32.const 0)))' }),
+      options: { pin: false }, reason: 'memory-replaced' },
     { source: probe({ work: '(global.set $delta (i64.const 8))' }),
       options: { pin: false, execution: 'metered' }, reason: 'region-changed' },
     { source: infinite, options: { timeoutMs: 500 }, reason: 'call-timeout' },
@@ -396,6 +398,7 @@ for (const engine of engines) {
       for (const source of [null, assemble(histogram)]) {
         for (const policy of [
           { pin: true }, { pin: false }, { pin: true, execution: 'interpreter' },
+          { pin: false, execution: 'interpreter' },
           { pin: false, execution: 'metered' }, { pin: true, execution: 'metered' },
         ]) {
           const outcome = await page.evaluate(checkHistogram, { source, ...policy })

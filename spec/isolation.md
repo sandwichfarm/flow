@@ -39,11 +39,11 @@ These conventions apply only when the host elects the indicated publication form
 
 **Strict iframe.** A bounded, non-fetching scanner MUST consume the entire [document grammar](./iframe.md) before the trusted renderer constructs any elements. Keep author code in a metered interpreter within a separately terminable execution context. Expose data copies and the virtual facade. No actual DOM, browser imports, clocks, ambient randomness or live host objects cross that boundary, even during exception handling. Bound source parsing, initialization, execution, allocation, stack, controls and display. A worker alone still has browser APIs.
 
-**Untrusted Wasm.** Require the [static checks](./wasm.md), private fixed memory, no imports and an independently supervised execution context. Meter instantiation and every guest entry, including version and region queries. Charge variable-cost instructions as well as loops and calls. Limit parsing and compilation independently. A browser's [WebAssembly interface](https://www.w3.org/TR/wasm-js-api-2/) provides no portable fuel control. Use an interpreter with accounting or an equivalently enforced limit. If instrumentation is used, validate both the original and the private execution copy.
+**Untrusted Wasm.** Require the [static checks](./wasm.md), private fixed memory, no imports, no start function and an independently supervised execution context. The host MUST bound parsing, compilation, allocation and segment initialization before guest entry. Meter every executable guest entry, including version and region queries. Charge variable-cost instructions as well as loops and calls. A browser's [WebAssembly interface](https://www.w3.org/TR/wasm-js-api-2/) provides no portable fuel control. Use an interpreter with accounting, [verified instrumentation](./wasm.md#verified-instrumentation) or an equivalently enforced limit. Select and enforce the policy outside the guest.
 
 **Reviewed application assets.** A host MAY run immutable code shipped and reviewed as part of the application in a direct engine. Require an independent application build pin matching the admitted digest. The reviewed code joins the trusted base. Keep the same private binding, byte verification, profile checks and authority restrictions. A full DOM page needs separate review. This path makes no claim to contain arbitrary page scripts or meter every instruction. An edit, download, agent suggestion or publisher declaration cannot establish that trust.
 
-If an essential restriction is unavailable, the host MUST refuse that execution path. It MUST NOT retry as a direct guest. Report the denied capability or exhausted budget without exposing sensitive data.
+If an essential restriction is unavailable, the host MUST refuse that execution path. An admission, verification, execution or budget failure MUST NOT trigger a fallback to any other policy, even for an application pin. Report the denied capability or exhausted budget without exposing sensitive data.
 
 ### Browser policy
 
@@ -69,20 +69,43 @@ The following settings describe the reference runtime. Protocol ceilings still a
 | Scope | Reference allowance |
 | --- | --- |
 | Browser session | Up to 256 slots. At most 16 MiB combined encoded outstanding Work records plus promised output bytes. Charge result metadata and retained buffers separately |
-| Progress | 8,000 ms default for launch, Open and each Work, configurable as an integer from 1 through 2,147,483,647 ms. Check monotonic deadlines on receipt as well as by timer |
+| Progress | 8,000 ms default for launch, Open and each Work, configurable as an integer from 1 through 2,147,483,647 ms. The Wasm admission queue, launch preparation and each worker call have separate deadlines. Check monotonic deadlines on receipt as well as by timer |
 | Frame | 1 MiB strict HTML or up to 16 MiB for reviewed pages. Inspect registered frames on activity and every 250 ms |
 | Strict iframe pool | Up to 16 pending or live instances per module. Reserve 56 MiB per slot, at most 896 MiB. Reviewed application pages use separate budgets |
 | Strict interpreter | 32 MiB fixed Wasm memory, 16 MiB guest heap, 256 KiB stack limit. Interrupt by 1,024 polls or 250 ms on initialization and 256 polls or 100 ms per callback. Separate 1,000 ms worker watchdog for active calls |
 | Strict display | At most 64 changes and 256 KiB per callback. One paint packet in flight plus at most 64 pending targets within 256 KiB. One control event in flight plus 32 queued |
-| Metered Wasm | 64 MiB outer interpreter memory including at most 32 MiB of guest linear memory. Recursion depth 512 and 1 MiB value stack |
-| Wasm execution | 1,000,000 fuel for instantiation and initial checks. Allow 8,000,000 each for Open, Signal and Close. Work gets `min(96000000, max(8000000, 24000 × count))` using the host's validated tick count. Include both region checks and charge four bytes copied per fuel unit |
-| Browser Wasm pool | At most 128 reserved, queued or active instances in total, 16 metered, four concurrent launches, 128 MiB queued artifacts and 512 MiB guest linear memory. Reserve 32 MiB per launch then charge actual memory |
+| Browser Wasm pool | At most 128 queued, launching or active instances combined. Interpreter and instrumented instances together occupy at most 16 of those slots, including pending admission. Up to four concurrent launches and 128 MiB of queued artifacts |
+| Wasm linear memory | At most 512 MiB of guest memory in the pool across all policies. Reserve 32 MiB before launch, then replace the reservation with the validated fixed size |
 
 The strict iframe reservation includes 32 MiB for the interpreter, 1 MiB for original UTF-8 bytes, 2 MiB for input text, 20 MiB for the prepared document and 1 MiB of canvas pixels. Charge browser overhead, workers and transport separately.
 
 The strict interpreter uses [QuickJS memory limits and interruption](https://bellard.org/quickjs/quickjs.html#Memory-handling). It bounds temporary reply serialization across the return value, emitted Signals and display values at 65,536 nested values and 655,360 units per invocation. Text and keys cost their UTF-16 lengths, byte strings cost their byte lengths and other scalars cost one unit each. The ordinary CBOR limits still apply to every transmitted metadata item.
 
-The Wasm runner uses [wasmi fuel and stack limits](https://docs.rs/wasmi/latest/wasmi/struct.Config.html), eager translation and [strict parser limits](https://docs.rs/wasmi/latest/wasmi/struct.EnforcedLimits.html). Each browser pool belongs to one module instance. Up to 16 metered instances can reserve 1 GiB of interpreter memory including guest memory, with up to 256 MiB more for four transient direct-path preflights. The pool does not coordinate across tabs. Hosts must budget runtime overhead, staging allocations, HTML instances and simultaneous pools separately.
+### Wasm accounting
+
+The reference browser SDK [defaults to verified instrumentation](./host.md) for unpinned Wasm. Its worker checks the original artifact digest before preflight or transformation. All three policies use wasmi 2.0.6 with eager translation and [strict parser limits](https://docs.rs/wasmi/2.0.6/wasmi/struct.EnforcedLimits.html) for the original. In particular, if the code section contains at least 1,000 bytes after the function body count, the reference parser requires at least 40 such bytes per body on average. A module within the portable ceilings can still fail local admission.
+
+During `metered` preflight, the private validator status `-6` reports a bounds failure, including when a valid original expands beyond the 16 MiB execution copy ceiling. The worker reports `admission-limit` and stops. A guest has no such status in the [public ABI](./wasm.md#errors-and-cancellation). Treat a guest return of `-6` as an unknown status.
+
+| Policy | Initialization | Guest execution |
+| --- | --- | --- |
+| `interpreter` | Install setup fuel before instantiating the guest. Apply memory, table and segment limits and the launch deadline | Use [wasmi fuel and stack limits](https://docs.rs/wasmi/2.0.6/wasmi/struct.Config.html), with four copied bytes per fuel unit, maximum recursion depth 512 and a 1 MiB value stack |
+| `metered` | Bound compilation, allocation and initial segment copies by static limits and launch deadline. Instantiate the verified private copy before setting setup fuel. No guest function can execute yet | Charge [the instrumented schedule](./wasm.md#verified-instrumentation), including bulk instructions and calls. Limit guest frames to 512. Native and value stacks belong to the browser engine, which may trap earlier |
+| Reviewed direct build | Use the same initial byte verification and module preflight. Require an independent application pin | The browser engine runs the original trusted module under the worker watchdog. There is no instruction fuel or instrumented frame limit |
+
+For both untrusted policies use a single allowance for setup and a fresh allowance for each operation. Set it before the first guest instruction in the sequence. Never replenish during a region query or carry unused fuel to the next operation.
+
+| Entry | Fuel | Charged calls in order |
+| --- | ---: | --- |
+| Setup | 1,000,000 | Version, then regions 0, 1, 0, 1. Interpreter accounting is already active during guest instantiation |
+| Open, Signal or Close | 8,000,000 each | Regions 0 and 1, operation, regions 0 and 1 |
+| Work | `min(96000000, max(8000000, 24000 × count))` | Regions 0 and 1, operation, regions 0 and 1 |
+
+Use the validated tick count from the host request before writing guest memory. Compute the product without overflow. For example, 333 ticks receive 8,000,000 units, 334 receive 8,016,000 and 4,000 or more receive 96,000,000. Terminate on exhaustion, failed validation or a changed memory buffer, including detachment on a zero-page growth request. Discard a late result even when a delayed watchdog has yet to fire.
+
+Each browser pool belongs to one module instance. A validator has at most 64 MiB of outer linear memory. In interpreter mode that includes the guest's fixed memory. In the other two modes validation is transient and the browser engine allocates guest memory separately. Sixteen interpreter instances can therefore occupy 1 GiB of outer memory, including their guest allocations. Four concurrent direct launches can add 256 MiB of transient validator capacity. Instrumented launches also need a private program snapshot of up to 16 MiB apiece outside the validator while compiling.
+
+These are separate limits with overlapping charges. Count the original and any retained passive data, worker state, transport, staging and browser compiler storage in addition to guest memory. The pool does not coordinate across tabs or duplicate module instances. Hosts must budget for simultaneous pools and HTML instances separately. Neither the 64 MiB validator limit nor the interpreter's 1 MiB value stack caps the browser engine's own allocations.
 
 Fuel and interrupt polls are engine-specific. Record the engine revision and limits with any measurements.
 

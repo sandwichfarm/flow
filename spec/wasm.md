@@ -21,10 +21,13 @@ The following limits apply before local host budgets, which MAY be stricter. Rej
 | Functions | 4,096 functions. At most 1,048,576 code bytes after the body count and 131,072 bytes per body |
 | Locals | 4,096 declared per body and 65,536 declared across the module |
 | Control flow | 128 nested block, loop or if constructs inside a function. Up to 4,096 non-default targets per branch table |
-| Globals and exports | 256 globals and the permitted exports below |
+| Globals and exports | 256 globals and at most six exports, restricted to the names and types below |
 | Linear memory | Exactly one private memory, declared minimum equal to maximum, 1–512 pages of 65,536 bytes |
 | Table | At most one private wasm32 `funcref` table with equal minimum and maximum, at most 4,096 entries |
-| Initialization | 64 element segments with a total of 4,096 function indices, no expression lists. At most 512 data segments |
+| Elements | At most 64 segments and 4,096 function indices in total across active, passive and declarative segments. No expression lists |
+| Data | At most 512 active and passive segments combined. The optional data count must agree. All segment payloads count toward the artifact ceiling |
+
+Use checked arithmetic for counts, byte spans and aggregate reservations. Validate all sections through end of input, including unused declarations and code. Check active initializers against the actual memory and table during admission or instantiation. Budget for passive segments retained outside linear memory as well as the later work of copying their contents. An instance with no imports and no start function can still require substantial initialization.
 
 ### Descriptor
 
@@ -58,7 +61,7 @@ Instantiate with fresh memory and no imports. Check `flow_version()` against the
 
 1. Require each offset divisible by 8. Require each capacity in 1 through 4,259,864 bytes.
 2. With memory size `S` require `offset ≤ S` and `capacity ≤ S - offset` before computing the exclusive end. The two half-open regions MUST be disjoint.
-3. Save both pairs for this instance. Region queries MUST be stable and preserve processing state and mailbox contents. Recheck both before each invocation and after it returns successfully. A changed span, detached view or unexpected memory replacement terminates the instance.
+3. Save both pairs for this instance. Region queries MUST be stable and preserve processing state and mailbox contents. Read both pairs again to confirm stability, then recheck both before each invocation and after it returns successfully. A changed span, detached view or unexpected memory replacement terminates the instance.
 4. To support full metadata, the negotiated `maxBytes` MUST fit both `inputCapacity - 65560` and `outputCapacity - 65544`. A nonpositive bound cannot support a session. The first allowance includes a 24-byte prefix. The second includes up to eight bytes of overhead for a maximally sized Signal value.
 
 ### Invoke safely
@@ -118,3 +121,56 @@ Supply zero input bytes and require a zero return. A clean host MAY call this on
 Reject every other negative return as an unknown status. Never interpret negative values as unsigned lengths. A trap, resource failure, invalid status, invalid output or missing deadline ends the session. A host runtime may use private diagnostics, including its own numeric codes. Those codes are outside the guest ABI.
 
 Cancellation before entry may remove queued work and retire it as skipped. Once inside a call, invalidate delivery and wait for checked completion or terminate the executor. A completed call can have advanced state. Apply the [reset and retirement rules](./core.md) before resuming dependent work. The ABI has no reentrant Cancel, Result or Ready entry point.
+
+## Verified instrumentation
+
+This section defines the optional `metered` execution policy. It applies to a host claiming this policy. The guest still ships the ordinary four-export ABI. A host using an interpreter can use the interpreter's own instruction accounting under the [isolation rules](./isolation.md).
+
+### Prepare a private copy
+
+1. Verify the digest and fully admit the original module. Never accept pre-instrumented bytes from a guest as evidence of metering. The published identity, descriptor and all static ceilings apply to the original.
+2. Derive a private execution copy of at most 16,777,216 bytes. Append exactly three mutable globals in order. With `G` original globals these are i64 fuel at `G` initialized to 0, i32 scratch at `G+1` initialized to 0 and i32 remaining call depth at `G+2` initialized to 511. If necessary insert the global section immediately before exports. Append one export, `__flow_fuel`, for global `G`. Keep that export private to the trusted executor.
+3. Preserve the header, section order and every byte of untouched sections. Preserve original global and export entries, function order, local declarations, instruction bytes and immediates, including padded indices. Insert only the guards below. Recompute affected body and section sizes and vector counts. Use shortest LEB128 encodings for new lengths, counts, indices and constants.
+4. Validate the entire copy as Wasm. Independently parse both byte sequences and verify the prescribed relation through the end of every section, body and module. Check each payment, target, private index, operation, operand and guard placement. Reject unrecognized instructions, modifications, extra bytes and references from original code to the new globals. A successful Wasm type check alone cannot establish that the guards are present.
+5. Snapshot the verified copy in trusted memory. Instantiate only that copy in a fresh supervised executor. No import or start function can enter the guest during instantiation. Apply the [initialization, fuel and deadline limits](./isolation.md). On any refusal, trap or missing check, discard the instance and any pending output. The host MUST NOT try another execution policy.
+
+The verifier accepts valid original instructions only in the following hexadecimal opcode ranges. These ranges narrow the earlier admission rules. They cannot enable a disabled feature. For prefix `fc`, decode the subopcode as an unsigned LEB128 integer.
+
+| Opcode | Permitted values |
+| --- | --- |
+| Single-byte opcode | `00–05`, `0b–11`, `1a–1c`, `20–26`, `28–c4`, `d0–d2` |
+| `fc` subopcode | `00–11` |
+
+### Charge instructions
+
+Partition each function's original instruction stream into consecutive runs. End a run immediately after 64 instructions or the first `block`, `loop`, `if`, `else`, `end`, `br`, `br_if`, `br_table`, `return` or `unreachable`, whichever comes first. Include the terminating instruction. The function entry, each loop iteration and each branch continuation therefore encounter a charge. A return to a caller resumes a run it already paid for.
+
+Prepay one unit per original instruction in the run, including structural markers. On the first run of every function invocation add `ceil(declaredLocals / 8)`, excluding parameters. The resulting payment is in 1 through 576. Guards themselves incur no recursive charge.
+
+For these operations, charge the following **additional** amount immediately before executing the instruction, even when the requested operation will fail. The top i32 operand is the requested length. Zero-extend it to i64 before arithmetic.
+
+| Instruction | Extra payment for unsigned length `n` |
+| --- | ---: |
+| `memory.copy`, `memory.fill`, `memory.init` | `ceil(n / 4)` for bytes |
+| `memory.grow` | `n × 16384` for pages |
+| `table.copy`, `table.fill`, `table.init`, `table.grow` | `n × 2` for elements |
+
+Before every `call` and `call_indirect`, trap if remaining depth is zero, then decrement it. Increment it immediately after a normal return. The initial 511 allows at most 512 simultaneous guest frames including the top-level entry. A trap is terminal, so a failed invocation can never reuse an unbalanced counter. The engine can reach its own stack limit sooner.
+
+### Guard templates
+
+The following sequences define the insertions in linear Wasm notation. Substitute the appended global indices for `F`, `S` and `D` in order. Expand upper-case sequence names inline. `TRAP` uses an empty block type. A debit stores the signed difference and traps on a negative balance before the charged operations. All guards finish their control constructs before the next original instruction and preserve its operands.
+
+```text
+TRAP       = if unreachable end
+DEBIT      = i64.sub global.set F global.get F i64.const 0 i64.lt_s TRAP
+PREPAY(k)  = global.get F i64.const k DEBIT
+BEFORECALL = global.get D i32.eqz TRAP global.get D i32.const 1 i32.sub global.set D
+AFTERCALL  = global.get D i32.const 1 i32.add global.set D
+BULK(cost) = global.set S global.get F global.get S i64.extend_i32_u cost DEBIT global.get S
+BYTES      = i64.const 3 i64.add i64.const 2 i64.shr_u
+PAGES      = i64.const 14 i64.shl
+ELEMENTS   = i64.const 1 i64.shl
+```
+
+Insert `PREPAY(k)` first in each run, then surround each call with `BEFORECALL` and `AFTERCALL` or precede a variable-cost instruction with the corresponding `BULK` template. For example, a first run with nine locals and three instructions prepays five units. If one instruction is `memory.fill` of nine bytes, it debits three more before the fill. Even the largest possible extra charge, `(2^32 − 1) × 16384`, fits in a signed i64.

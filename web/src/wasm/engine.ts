@@ -43,8 +43,9 @@ async function processorFor(meter: Meter, memoryBytes: number, { bytes, executio
   if (execution === 'direct') return directProcessor((await WebAssembly.instantiate(bytes)).instance, memoryBytes)
 
   // Only the verifier's audited output reaches the browser compiler in this mode.
-  const length = checkLength(meter.meter_program_len(), PROGRAM_LIMIT, true)
+  const length = meter.meter_program_len()
   const offset = meter.meter_program() >>> 0
+  if (!offset || length <= 0 || length > PROGRAM_LIMIT) throw new GuestFault('admission-limit')
   const program = new Uint8Array(meter.memory.buffer, offset, length).slice()
   return meteredProcessor((await WebAssembly.instantiate(program)).instance, memoryBytes)
 }
@@ -62,6 +63,8 @@ export async function admit(launch: Launch) {
   staged(meter, bytes.byteLength).set(bytes)
   // All execution policies require bounded preflight before guest compilation.
   const result = meter.meter_load(bytes.byteLength, MODE[execution])
+  // The verifier can hit a source or rewrite limit before a guest region exists.
+  if (execution === 'metered' && result === -6) throw new GuestFault('admission-limit')
   const length = checkLength(result, 16 * 1024, true)
   const json = new TextDecoder('utf-8', { fatal: true }).decode(staged(meter, length))
   const description = readDescription(JSON.parse(json))

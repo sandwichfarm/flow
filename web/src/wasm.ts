@@ -112,7 +112,7 @@ export async function mountWasm(options: WasmOptions): Promise<WasmBinding> {
   }
   const bytes = snapshotBytes(options.bytes, 4 * 1024 * 1024)
   const pinned = isApplicationPin({ digest, applicationPin, onRevoked })
-  const policy = execution ?? (pinned ? 'direct' : 'interpreter')
+  const policy = execution ?? (pinned ? 'direct' : 'metered')
   const lease = await pool.reserve(bytes.byteLength, policy === 'direct', timeoutMs, signal)
   return supervise({ bytes, digest, execution: policy }, lease, { timeoutMs, onRevoked, signal })
 }

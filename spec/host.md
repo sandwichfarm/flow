@@ -20,6 +20,18 @@ Keep a separate record of each live binding. Track phase, generation, offer, sel
 
 The browser SDK accepts an optional `signal` of type `AbortSignal` on both mount functions. Abort before handoff rejects the mount with `AbortError`, releases pending resources and skips the live binding's revocation callback. After handoff use the binding's `dispose()` and close its session explicitly.
 
+The reference browser SDK selects a Wasm policy once per mount. Other hosts can make their own selection under the [isolation rules](./isolation.md). The host supplies `execution` and `applicationPin` independently of the artifact.
+
+| `mountWasm` options | Reference browser behavior |
+| --- | --- |
+| Omit `execution`, no matching application pin | Default to [verified instrumentation](./wasm.md#verified-instrumentation) in the browser engine |
+| Omit `execution`, exact independent application pin for a reviewed build | Run the verified build directly |
+| `execution: 'interpreter'` | Use the reference interpreter, even with a matching pin |
+| `execution: 'metered'` | Require verified instrumentation, even with a matching pin |
+| Any other explicit value, including `'direct'` | Refuse the option |
+
+Every launch still requires the expected `digest` and matching original bytes. A refusal is terminal. Never retry under another policy.
+
 ## 2. Open and run a block
 
 Use the [Open and Ready rules](./core.md) for either projection. The example below is an application-side browser client for the reference SDK. It accepts a trusted launch function and the SDK's `connect` function. Both inputs stay in the host. It checks the histogram role, negotiated limit, result length, lack of metadata and total count. An application that needs independently verified bins must also check them against the pixels.
@@ -76,14 +88,14 @@ async function histogram({ mount, connect, generation, input }) {
 }
 ```
 
-Here is a caller for an application with an authorized local artifact and a connected frame container. The example assumes a browser bundle of the reference package. An iframe embedding page must already enforce the [browser policy](./isolation.md). The example omits `applicationPin`, so external documents and modules follow the restricted paths.
+Here is a caller for an application with an authorized local artifact and a connected frame container. The example assumes a browser bundle of the reference package. An iframe embedding page must already enforce the [browser policy](./isolation.md). The example omits `applicationPin`, so external documents and modules follow the restricted paths. The optional fourth argument comes from the host's own Wasm policy.
 
 ```js
 import { connect } from '@sandwichfarm/flow/session'
 import { mountIframe } from '@sandwichfarm/flow/iframe'
 import { mountWasm } from '@sandwichfarm/flow/wasm'
 
-function countSix(artifact, container, generation) {
+function countSix(artifact, container, generation, execution) {
   const { projection, digest } = artifact
   function mount(onRevoked) {
     if (projection === 'iframe') {
@@ -92,7 +104,7 @@ function countSix(artifact, container, generation) {
       })
     }
     if (projection === 'wasm') {
-      return mountWasm({ bytes: artifact.bytes, digest, onRevoked })
+      return mountWasm({ bytes: artifact.bytes, digest, execution, onRevoked })
     }
     throw Error('Unsupported projection')
   }

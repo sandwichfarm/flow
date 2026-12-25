@@ -33,9 +33,12 @@ const [html] = await snippets('iframe.md', 'html')
 const target = process.env.CARGO_TARGET_DIR ?? join(root, 'target')
 const wasm = await readFile(join(target, 'wasm32-unknown-unknown/release/flow_histogram.wasm'))
 const digest = value => createHash('sha256').update(value).digest('hex')
-const artifacts = [
-  { projection: 'iframe', html, digest: digest(html) },
-  { projection: 'wasm', bytes: wasm.toString('base64'), digest: digest(wasm) },
+const compiled = { projection: 'wasm', bytes: wasm.toString('base64'), digest: digest(wasm) }
+const launches = [
+  { artifact: { projection: 'iframe', html, digest: digest(html) } },
+  { artifact: compiled },
+  { artifact: compiled, execution: 'interpreter' },
+  { artifact: compiled, execution: 'metered' },
 ]
 
 for (const engine of [chromium, firefox, webkit]) {
@@ -57,14 +60,14 @@ for (const engine of [chromium, firefox, webkit]) {
     await page.context().setOffline(true)
     const expected = new Array(256).fill(0)
     for (const pixel of [0, 1, 0, 127, 255, 255]) expected[pixel]++
-    for (const artifact of artifacts) {
-      const counts = await page.evaluate(async data => {
-        if (data.projection === 'wasm') {
-          data.bytes = Uint8Array.from(atob(data.bytes), char => char.charCodeAt(0))
+    for (const launch of launches) {
+      const counts = await page.evaluate(async ({ artifact, execution }) => {
+        if (artifact.projection === 'wasm') {
+          artifact.bytes = Uint8Array.from(atob(artifact.bytes), char => char.charCodeAt(0))
         }
-        return globalThis.countSix(data, document.querySelector('#host'), 9)
-      }, artifact)
-      assert.deepEqual(counts, expected, artifact.projection)
+        return globalThis.countSix(artifact, document.querySelector('#host'), 9, execution)
+      }, launch)
+      assert.deepEqual(counts, expected, launch.execution ?? launch.artifact.projection)
       assert.equal(await page.locator('iframe').count(), 0)
     }
     assert.deepEqual(errors, [])

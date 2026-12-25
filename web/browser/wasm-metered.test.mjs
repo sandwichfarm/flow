@@ -83,7 +83,7 @@ async function execute({ source, execution, blocks, pin = false, action }) {
   let binding
   try {
     binding = await Flow.mountWasm({
-      bytes, digest: source.digest, applicationPin: pin ? source.digest : undefined,
+      bytes, digest: source.digest, applicationPin: pin === true ? source.digest : pin || undefined,
       execution, onRevoked: reason => outcome.revoked.push(reason), timeoutMs: 3000,
     })
   } catch (error) {
@@ -146,7 +146,8 @@ async function parity(page) {
     signals: [{ meta: 'control', bytes: [0, 17, 255] }],
   }
   for (const policy of [
-    { pin: true }, { execution: 'interpreter' }, { execution: 'metered' }, { execution: 'metered', pin: true },
+    { pin: true }, { pin: false }, { execution: 'interpreter' },
+    { execution: 'metered' }, { execution: 'metered', pin: true },
   ]) {
     const observed = await page.evaluate(execute, { source, blocks, ...policy })
     assert.deepEqual(observed, wanted)
@@ -168,6 +169,27 @@ async function exhaustion(page) {
     const outcome = await page.evaluate(execute, { source, execution: 'metered', action, blocks })
     assert.deepEqual(outcome.revoked, ['exhaustion'], action + ' ' + operation)
     assert.deepEqual(outcome.results, [])
+  }
+}
+
+// All eight cold functions are valid and individually below 128 KiB. Each
+// unreachable instruction starts another prepaid run in the rewritten copy.
+const oversized = guest({ global: ('(func ' + 'unreachable '.repeat(128_000) + ')').repeat(8) })
+
+async function expansion(page) {
+  const bytes = Buffer.from(oversized.bytes, 'base64')
+  assert.ok(bytes.length < 4 * 1024 * 1024)
+  assert.ok(WebAssembly.validate(bytes))
+  const blocks = vectors().slice(0, 1)
+  for (const policy of [{ pin: true }, { execution: 'interpreter' }]) {
+    const observed = await page.evaluate(execute, { source: oversized, blocks, ...policy })
+    assert.deepEqual(observed.results, [blocks[0].result])
+  }
+  for (const policy of [
+    { pin: false }, { pin: 'a'.repeat(64) }, { pin: true, execution: 'metered' }, { execution: 'metered' },
+  ]) {
+    const outcome = await page.evaluate(execute, { source: oversized, blocks, ...policy })
+    assert.deepEqual(outcome, { refused: 'Wasm launch failed (admission-limit)' })
   }
 }
 
@@ -201,5 +223,6 @@ for (const engine of engines) {
     await t.test('Control flow, fixed tables, state and bulk memory match the integer oracle', () => parity(page))
     await t.test('Every entry and variable-cost bulk operation exhausts its own allowance', () => exhaustion(page))
     await t.test('Traps and forged meter controls fail without another execution path', () => terminal(page))
+    await t.test('An oversized verified copy refuses a valid guest without retry', () => expansion(page))
   })
 }

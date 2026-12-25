@@ -74,9 +74,13 @@ Exercise deadline expiry with the timer callback delayed until after an answer a
 | --- | --- | --- |
 | W01 | Import, start section, excessive memory, descriptor mismatch, invalid signature or overlapping region | Refuse before use. Reject every statically detectable fault before executing guest code |
 | W02 | Valid 4,096-byte reply, short output, changing span, out-of-bounds offset, trap or exhausted fuel | Only the valid output can reach a consumer. Retire a faulty executor without relying on cleanup |
+| W03 | For verified instrumentation, change one guard, original instruction, private global, section or length in the execution copy. Also exceed the private copy ceiling | Refuse before instantiation of that copy. Never fall back to another policy |
+| W04 | In the instrumented policy, exercise loops, indirect recursion, bulk memory and table operations, including initialization from passive segments | Charge the prescribed amounts before execution. Stop on exhausted fuel or depth. A region check cannot obtain a fresh allowance |
 | P01 | Replay published blocks through an independently written host, hand-authored Wasm, a compiled guest and the strict document | Identical bins, intervals, ownership and terminal outcomes for supported commands. Keep isolation results separate for each execution tier |
 
 F01 belongs to applications claiming the optional publication convention. The reference browser loader starts from an already authorized artifact. Signature verification belongs to the application.
+
+W03 and W04 apply to the [verified instrumentation policy](./wasm.md#verified-instrumentation). Include a copy with a valid Wasm type check and an incorrect charge. Compare successful executions of the same original module against the interpreter when both policies are available. Compare the profile results and lifecycle. The two engines can exhaust fuel at different points. Report the selected policy and any earlier engine stack failure separately.
 
 ## Reproduce the reference checks
 
@@ -90,7 +94,7 @@ cargo test --locked --workspace
 pnpm test:browser
 ```
 
-The focused Node command executes the strict document and host examples from these pages. It also checks the hand-written WAT and Rust guests against an independent host. The full Node run includes the same tests and the codec, state machine and browser binding tests. The headless browser suite runs both host snippets against the strict document and the compiled Rust guest offline. Run that cross-projection case alone with `node --test --test-concurrency=1 spec/*.browser.mjs`.
+The focused Node command executes the strict document and host examples from these pages. It also checks the hand-written WAT and Rust guests against an independent host. The full Node run includes the same tests and the codec, state machine and browser binding tests. The headless browser suite runs both host snippets against the strict document and the compiled Rust guest offline. It exercises the module with `execution` omitted, then with `'interpreter'` and `'metered'` selected explicitly. Run that cross-projection case alone with `node --test --test-concurrency=1 spec/*.browser.mjs`.
 
 To check a built module separately, run
 

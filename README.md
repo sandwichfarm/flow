@@ -6,6 +6,8 @@ FLOW is a draft processing protocol with two executable projections. **Iframe** 
 
 ## Start with one file
 
+[Run the processor lab](https://flow.wubl.one/lab/) in a browser, or [download the offline lab](https://flow.wubl.one/flow-lab.html). Both include editable HTML examples and a compiled guest.
+
 Open the [HTML histogram](examples/histogram/index.html) in a text editor. Its script counts each distinct input byte. A FLOW host can run that file offline with no guest compiler. Opening it as an ordinary page leaves the code inert. The [stereo gain control](examples/gain.html) shows an interactive processor.
 
 The same histogram is written in [Rust](examples/histogram/src/lib.rs) and [WebAssembly text](examples/wat/histogram.wat). The conformance tests compare all 256 counters against an independent implementation. Learn the [shared semantics](spec/core.md), [isolation rules](spec/isolation.md), [browser API](spec/iframe.md) and [Wasm ABI](spec/wasm.md).
@@ -44,7 +46,7 @@ pnpm test
 pnpm test:browser
 pnpm docs:test
 rustup toolchain install nightly-2026-12-18 --profile minimal --component llvm-tools-preview --target wasm32-unknown-unknown
-pnpm coverage
+pnpm coverage --with-site
 ```
 
 The line check also needs Clang with a Wasm backend. Use LLVM on macOS. Run the tests after building the repository. Each test opens only local fixtures.

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { runInThisContext } from 'node:vm'
 import { installGuest } from '../web/src/guest.ts'
-import { readOffer, readReady, readWork } from '../web/src/negotiation.ts'
+import { readDescription, readOffer, readReady, readWork } from '../web/src/negotiation.ts'
 import { connect } from '../web/src/session.ts'
 import { parseStrictDocument } from '../web/src/strict/document.ts'
 import { createInterpreter } from '../web/src/strict/interpreter.ts'
@@ -32,6 +32,32 @@ test('literal offers, descriptors and Work bytes in the chapters match the trans
   equal(description, JSON.stringify({ abi: layout.wasm.abi, ...fixture.ready.description }))
   equal(port.replaceAll(/\s/g, ''), hex(record('Work')))
   equal(mailbox.replaceAll(/\s/g, ''), fixture.wasm.find(call => call.op === Op.Work).inputHex)
+})
+
+test('both label schemas and the binding agree on blank text, controls and preserved spacing', () => {
+  const setup = JSON.parse(source('metadata.schema.json')).$defs.Description.properties
+  const descriptor = JSON.parse(source('descriptor.schema.json')).properties
+  const range = (start, end) => Array.from({ length: end - start + 1 }, (_, i) => start + i)
+  const blanks = [32, 160, 0x1680, ...range(0x2000, 0x200a), 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff]
+  for (const field of ['name', 'role']) {
+    deepStrictEqual(setup[field], descriptor[field])
+    const visible = new RegExp(setup[field].pattern, 'u')
+    const forbidden = new RegExp(setup[field].not.pattern, 'u')
+    function check(text, accepted) {
+      equal(visible.test(text) && !forbidden.test(text), accepted)
+      const description = { ...fixture.ready.description, [field]: text }
+      if (accepted) equal(readDescription(description)[field], text)
+      else throws(() => readDescription(description))
+    }
+    for (const code of blanks) {
+      const space = String.fromCodePoint(code)
+      check(' ' + space, false)
+      check(space + 'x' + space, true)
+    }
+    for (const code of [...range(0, 31), ...range(127, 159)]) check('x' + String.fromCodePoint(code), false)
+    check('\u180e', true)
+    check('\u200b', true)
+  }
 })
 
 function prefix(format, data) {
