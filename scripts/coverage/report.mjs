@@ -63,7 +63,7 @@ export function assess(files, issues = []) {
   const totals = summarize(files)
   const complete = !failures.length && totals.lines > 0 && !totals.missed && !totals.unmapped
   const revision = sha256(JSON.stringify(files.map(file => [file.path, file.sha256]).sort()))
-  return { complete, revision, totals, failures }
+  return { complete, revision, totals, failures: [...new Set(failures)] }
 }
 
 export function report(name, { files, failures, ...extra }) {

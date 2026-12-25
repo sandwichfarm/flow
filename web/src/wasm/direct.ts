@@ -18,7 +18,7 @@ function region(bits: bigint, size: number) {
   return { bits, offset, length }
 }
 
-/** Only reached for a matching application pin and a statically validated ABI. */
+/** One validated application pin or a private execution copy with verified fuel guards. */
 export function directProcessor(instance: WebAssembly.Instance, memoryBytes: number): Processor {
   const guest = instance.exports as WebAssembly.Exports & Guest
   const buffer = guest.memory.buffer

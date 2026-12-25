@@ -1,9 +1,9 @@
-import type { Description } from '../types.ts'
+import type { Description, WasmOptions } from '../types.ts'
 
 export interface Artifact {
   bytes: Uint8Array<ArrayBuffer>
   digest: string
-  direct: boolean
+  execution: NonNullable<WasmOptions['execution']> | 'direct'
 }
 
 /** Private supervisor channel. The guest sees only its memory and call arguments. */

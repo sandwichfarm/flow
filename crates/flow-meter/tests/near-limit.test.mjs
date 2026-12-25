@@ -20,16 +20,23 @@ async function largeGuest() {
   }
 }
 
-test('the shipped meter admits a large guest and enforces the outer 64 MiB ceiling', async () => {
-  const binary = await largeGuest()
-  assert.ok(binary.length > 4_100_000 && binary.length <= 4 * 1024 * 1024)
-  const module = new WebAssembly.Module(Buffer.from(meterBase64, 'base64'))
-  assert.deepEqual(WebAssembly.Module.imports(module), [])
+const binary = await largeGuest()
+const module = new WebAssembly.Module(Buffer.from(meterBase64, 'base64'))
+
+function launch(bytes, mode) {
   const meter = new WebAssembly.Instance(module).exports
   const offset = meter.meter_buffer()
   const staging = length => Buffer.from(meter.memory.buffer, offset, length)
-  staging(binary.length).set(binary)
-  assert.ok(meter.meter_load(binary.length, 0) > 0)
+  staging(bytes.length).set(bytes)
+  const status = meter.meter_load(bytes.length, mode)
+  return { meter, staging, status }
+}
+
+test('the shipped meter admits a large guest and enforces the outer 64 MiB ceiling', () => {
+  assert.ok(binary.length > 4_100_000 && binary.length <= 4 * 1024 * 1024)
+  assert.deepEqual(WebAssembly.Module.imports(module), [])
+  const { meter, staging, status } = launch(binary, 0)
+  assert.ok(status > 0)
   assert.equal(meter.meter_memory_bytes(), 32 * 1024 * 1024)
   assert.equal(meter.meter_max_bytes(), 65536)
 
@@ -54,4 +61,41 @@ test('the shipped meter admits a large guest and enforces the outer 64 MiB ceili
   const pages = meter.memory.buffer.byteLength / 65536
   assert.ok(pages <= 1024)
   assert.throws(() => meter.memory.grow(1025 - pages), RangeError)
+})
+
+test('a large verified execution copy has no imports and consumes fuel on entry', () => {
+  const { meter, status } = launch(binary, 2)
+  assert.ok(status > 0)
+  const length = meter.meter_program_len()
+  assert.ok(length > binary.length && length <= 16 * 1024 * 1024)
+  const copy = new Uint8Array(meter.memory.buffer, meter.meter_program(), length).slice()
+  const rewritten = new WebAssembly.Module(copy)
+  assert.deepEqual(WebAssembly.Module.imports(rewritten), [])
+  const guest = new WebAssembly.Instance(rewritten).exports
+  guest.__flow_fuel.value = 1_000_000n
+  assert.equal(guest.flow_version(), 65536)
+  assert.equal(guest.__flow_fuel.value, 999_998n)
+  assert.equal(guest.memory.buffer.byteLength, 32 * 1024 * 1024)
+})
+
+test('an oversized rewrite refuses the launch without exposing a partial program or retry', () => {
+  // Replace each two-byte call with two one-byte unreachable instructions.
+  // Both are valid, but the latter each require a new prepaid run.
+  const dense = Buffer.from(binary)
+  const calls = Buffer.alloc(128_000)
+  for (let i = 0; i < calls.length; i += 2) calls[i] = 0x10
+  for (let i = 0; i < 8; i++) {
+    const start = dense.indexOf(calls)
+    assert.ok(start >= 0)
+    dense.fill(0, start, start + calls.length)
+  }
+  assert.ok(WebAssembly.validate(dense))
+  assert.ok(launch(dense, 1).status > 0)
+  const { meter, status } = launch(dense, 2)
+  assert.equal(status, -6)
+  assert.equal(meter.meter_program(), 0)
+  assert.equal(meter.meter_program_len(), 0)
+  assert.equal(meter.meter_memory_bytes(), 0)
+  assert.equal(meter.meter_load(dense.length, 1), -9)
+  assert.equal(meter.meter_call(1, 0), -9)
 })

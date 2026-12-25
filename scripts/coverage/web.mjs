@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { cpSync, globSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { sources as sourcePaths } from './inventory.mjs'
 import { locations, original, report, run } from './report.mjs'
 import { instrument, moduleSource } from './web-source.mjs'
 import { exampleSource, facade, observer, observeSupervisor, quickjsSource, supervisor } from './quickjs.mjs'
@@ -64,7 +65,7 @@ function collect(temp, files) {
   }
 }
 
-function result({ hits, lines, path, sha256 }) {
+export function webFile({ hits, lines, path, sha256 }) {
   const targets = Object.fromEntries([...hits].map(([key, set]) => [key, locations(set)]))
   const realm = entries[path] ?? (path.endsWith('.html') ? 'quickjs' : undefined)
   const covered = new Set(realm ? targets[realm] : Object.values(targets).flat())
@@ -86,9 +87,7 @@ export function web(temp) {
   run(process.execPath, ['scripts/generate.mjs', 'meter', 'histogram'], { inherit: true })
   const cwd = sandbox(temp)
   const token = randomUUID()
-  const scripts = globSync('web/src/**/*').filter(path => /\.[cm]?[jt]s$/.test(path))
-  const paths = [...scripts, ...globSync('examples/**/*.html')].sort()
-  const sources = paths.map(path => original(path, cwd))
+  const sources = sourcePaths('web').map(path => original(path, cwd))
   const guest = sources.findIndex(file => file.path === facade)
   if (guest < 0) throw Error('Missing QuickJS facade')
   sources.forEach((file, id) => prepare(file, id, { temp, token, guest, cwd }))
@@ -107,7 +106,7 @@ export function web(temp) {
     }
   }
   collect(temp, sources)
-  const files = sources.map(result)
+  const files = sources.map(webFile)
   return report('web', {
     files, failures: [...errors, ...checkTargets(files)], excluded: [
       { path: 'web/generated/*', reason: 'Build products. Instrument original TS and Rust sources.' },

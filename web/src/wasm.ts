@@ -98,7 +98,7 @@ function supervise(
 
 /** Create a fresh private instance and return only the host end of its FLOW channel. */
 export async function mountWasm(options: WasmOptions): Promise<WasmBinding> {
-  const { signal, digest, applicationPin, timeoutMs = 8000, onRevoked } = options
+  const { signal, digest, applicationPin, execution, timeoutMs = 8000, onRevoked } = options
   if (signal?.aborted) throw launchAborted()
   if (!isDigest(digest) || typeof onRevoked !== 'function' ||
       (signal !== undefined && !(signal instanceof AbortSignal))) {
@@ -107,8 +107,12 @@ export async function mountWasm(options: WasmOptions): Promise<WasmBinding> {
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 0x7fff_ffff) {
     throw new RangeError('Invalid Wasm timeout')
   }
+  if (execution !== undefined && execution !== 'interpreter' && execution !== 'metered') {
+    throw new TypeError('Invalid Wasm execution policy')
+  }
   const bytes = snapshotBytes(options.bytes, 4 * 1024 * 1024)
-  const direct = isApplicationPin({ digest, applicationPin, onRevoked })
-  const lease = await pool.reserve(bytes.byteLength, direct, timeoutMs, signal)
-  return supervise({ bytes, digest, direct }, lease, { timeoutMs, onRevoked, signal })
+  const pinned = isApplicationPin({ digest, applicationPin, onRevoked })
+  const policy = execution ?? (pinned ? 'direct' : 'interpreter')
+  const lease = await pool.reserve(bytes.byteLength, policy === 'direct', timeoutMs, signal)
+  return supervise({ bytes, digest, execution: policy }, lease, { timeoutMs, onRevoked, signal })
 }

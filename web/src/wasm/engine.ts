@@ -3,15 +3,21 @@ import { GuestFault } from '../executor.ts'
 import { readDescription } from '../negotiation.ts'
 import type { Launch } from './control.ts'
 import { directProcessor } from './direct.ts'
+import { meteredProcessor } from './fuel.ts'
 import { checkLength, MAILBOX_LIMIT, type Processor } from './mailbox.ts'
+
+const MODE = { interpreter: 0, direct: 1, metered: 2 } as const
+const PROGRAM_LIMIT = 16 * 1024 * 1024
 
 interface Meter {
   memory: WebAssembly.Memory
   meter_buffer(): number
-  meter_load(length: number, direct: number): number
+  meter_load(length: number, mode: number): number
   meter_call(op: number, length: number): number
   meter_max_bytes(): number
   meter_memory_bytes(): number
+  meter_program(): number
+  meter_program_len(): number
 }
 
 function staged(meter: Meter, length: number) {
@@ -19,7 +25,7 @@ function staged(meter: Meter, length: number) {
   return new Uint8Array(meter.memory.buffer, offset, length)
 }
 
-function meteredProcessor(meter: Meter): Processor {
+function interpretedProcessor(meter: Meter): Processor {
   return {
     maxBytes: meter.meter_max_bytes(),
     call(op, input) {
@@ -32,7 +38,19 @@ function meteredProcessor(meter: Meter): Processor {
   }
 }
 
-export async function admit({ bytes, digest, direct, interpreter }: Launch) {
+async function processorFor(meter: Meter, memoryBytes: number, { bytes, execution }: Launch) {
+  if (execution === 'interpreter') return interpretedProcessor(meter)
+  if (execution === 'direct') return directProcessor((await WebAssembly.instantiate(bytes)).instance, memoryBytes)
+
+  // Only the verifier's audited output reaches the browser compiler in this mode.
+  const length = checkLength(meter.meter_program_len(), PROGRAM_LIMIT, true)
+  const offset = meter.meter_program() >>> 0
+  const program = new Uint8Array(meter.memory.buffer, offset, length).slice()
+  return meteredProcessor((await WebAssembly.instantiate(program)).instance, memoryBytes)
+}
+
+export async function admit(launch: Launch) {
+  const { bytes, digest, execution, interpreter } = launch
   try {
     await verifyDigest(bytes, digest)
   } catch {
@@ -42,14 +60,12 @@ export async function admit({ bytes, digest, direct, interpreter }: Launch) {
   const instance = await WebAssembly.instantiate(interpreter)
   const meter = instance.exports as WebAssembly.Exports & Meter
   staged(meter, bytes.byteLength).set(bytes)
-  // Both tiers use the same bounded parser before compiling any guest code.
-  const result = meter.meter_load(bytes.byteLength, Number(direct))
+  // All execution policies require bounded preflight before guest compilation.
+  const result = meter.meter_load(bytes.byteLength, MODE[execution])
   const length = checkLength(result, 16 * 1024, true)
   const json = new TextDecoder('utf-8', { fatal: true }).decode(staged(meter, length))
   const description = readDescription(JSON.parse(json))
   const memoryBytes = meter.meter_memory_bytes()
-  const processor = direct
-    ? directProcessor((await WebAssembly.instantiate(bytes)).instance, memoryBytes)
-    : meteredProcessor(meter)
+  const processor = await processorFor(meter, memoryBytes, launch)
   return { description, memoryBytes, processor }
 }

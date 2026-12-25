@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { globSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import wabtLoader from 'wabt'
 import { exercise } from '../../examples/histogram/tests/abi.mjs'
+import { sources } from './inventory.mjs'
 import { locations, original, report, sha256 } from './report.mjs'
 import { moduleFrom, profilerTool } from './rust-build.mjs'
 
@@ -28,7 +29,7 @@ function outcomes(module, observe) {
 
 export async function wat(temp) {
   const path = 'examples/wat/histogram.wat'
-  assert.deepEqual(globSync('examples/**/*.wat'), [path], 'Provide a driver for every example guest')
+  assert.deepEqual(sources('wat'), [path], 'Provide a driver for every example guest')
   const file = original(path)
   const binary = join(temp, 'histogram.wasm')
   const lines = profilerTool('wat-lines', [path, binary]).map(Number)

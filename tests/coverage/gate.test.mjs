@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import test from 'node:test'
 import { assess, locations, original } from '../../scripts/coverage/report.mjs'
+import { webFile } from '../../scripts/coverage/web.mjs'
 import { instrument, moduleSource } from '../../scripts/coverage/web-source.mjs'
-import { applyLcov, sourceFile } from '../../scripts/coverage/rust.mjs'
+import { applyLcov, platformTotals, sourceFile } from '../../scripts/coverage/rust.mjs'
 import { moduleFrom, profilerTool } from '../../scripts/coverage/rust-build.mjs'
 
 const file = relative(process.cwd(), import.meta.filename)
@@ -67,6 +68,24 @@ test('TS probes preserve the source map and keep an uncalled branch out of the h
   assert.throws(() => instrument('hidden.ts', '/* istanbul ignore next */\nthrow 0'), /suppression/)
 })
 
+test('entry point hits count only in their intended execution context', () => {
+  const hits = new Map([
+    ['node', new Set([1, 2, 3])],
+    ['worker', new Set([1])],
+    ['iframe', new Set([2])],
+    ['quickjs', new Set([3])],
+  ])
+  const missing = path => webFile({ path, hits, lines: [1, 2, 3] }).missed
+  assert.deepEqual(missing('web/src/wasm/worker.ts'), [2, 3])
+  assert.deepEqual(missing('web/src/strict/worker.ts'), [2, 3])
+  assert.deepEqual(missing('web/src/bootstrap.ts'), [1, 3])
+  assert.deepEqual(missing('web/src/strict-bootstrap.ts'), [1, 3])
+  assert.deepEqual(missing('examples/gain/index.html'), [1, 2])
+  assert.deepEqual(missing('web/src/host.ts'), [])
+  hits.delete('worker')
+  assert.deepEqual(missing('web/src/wasm/worker.ts'), [1, 2, 3])
+})
+
 test('LLVM unions preserve zeroes, discard explicit tests and detect unmapped functions', () => {
   const path = 'example.rs'
   const source = { path, test: [[4, 7]], function: [[1, 3], [4, 7], [8, 10]], evidence: new Map() }
@@ -79,6 +98,12 @@ test('LLVM unions preserve zeroes, discard explicit tests and detect unmapped fu
   assert.deepEqual(data.unmapped, [8])
   assert.deepEqual(data.targets.native.missed, [2])
   assert.deepEqual(data.targets.wasm.missed, [1, 3])
+  assert.deepEqual(platformTotals([data], ['native']), {
+    mapped: 2, covered: 1, missing: [{ path, lines: [2] }],
+  })
+  assert.deepEqual(platformTotals([data], ['native', 'wasm', 'absent']), {
+    mapped: 3, covered: 2, missing: [{ path, lines: [3] }],
+  })
   assert.throws(() => applyLcov(sources, { mode: 'bad', lcov: 'SF:example.rs\nDA:2,-1' }), /counter/)
   assert.throws(() => applyLcov(sources, { mode: 'bad', lcov: 'SF:example.rs\nDA:4,5' }), /Missing/)
 })
@@ -118,4 +143,12 @@ test('WAT probes count only the taken arm until a second real invocation', t => 
   assert.equal(api.__line_5.value, 0)
   assert.equal(api.pick(0), 11)
   assert.equal(api.__line_5.value, 1)
+})
+
+test('inventory checks notice sources added, replaced or removed mid-run', async () => {
+  const { differences } = await import('../../scripts/coverage/inventory.mjs')
+  const base = [{ path: 'a', sha256: 'before' }, { path: 'b', sha256: 'same' }]
+  assert.deepEqual(differences(base, [...base].reverse()), [])
+  const edited = [{ path: 'a', sha256: 'after' }, { path: 'c', sha256: 'new' }]
+  assert.deepEqual(differences(base, edited), ['Changed source a', 'Unexpected source c', 'Missing source b'])
 })

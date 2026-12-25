@@ -1,34 +1,14 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import test from 'node:test'
 import { build } from 'esbuild'
-import { chromium, firefox, webkit } from 'playwright'
-import wabt from 'wabt'
 import { plugins, root } from '../../scripts/assets.mjs'
 import { collectCoverage, serve } from './server.mjs'
+import { assemble, engines, launchBrowser, workerPage } from './wasm-fixtures.mjs'
 
-const assembler = await wabt()
 const vectors = JSON.parse(await readFile(new URL('../../examples/histogram/vectors.json', import.meta.url)))
 const histogram = await readFile(new URL('../../examples/wat/histogram.wat', import.meta.url), 'utf8')
-
-function artifact(bytes) {
-  return {
-    bytes: Buffer.from(bytes).toString('base64'),
-    digest: createHash('sha256').update(bytes).digest('hex'),
-  }
-}
-
-function assemble(source) {
-  const module = assembler.parseWat('probe.wat', source, { annotations: true })
-  try {
-    module.validate()
-    return artifact(module.toBinary({}).buffer)
-  } finally {
-    module.destroy()
-  }
-}
 
 const section = JSON.stringify(vectors.descriptor)
 const copy = '(memory.copy (i32.const 147456) (i32.const 24) (i32.const 4096))'
@@ -76,7 +56,7 @@ async function installHarness(vectors) {
     const policy = {
       bytes: bytes.subarray(1, -1), digest: expected,
       applicationPin: pin === true ? expected : pin || undefined,
-      timeoutMs, onRevoked: reason => revoked.push(reason), ...override,
+      execution: options.execution, timeoutMs, onRevoked: reason => revoked.push(reason), ...override,
     }
     const launch = Flow.mountWasm(policy)
     bytes.fill(0)
@@ -118,9 +98,9 @@ async function installHarness(vectors) {
   globalThis.harness = { mount, open, waitFor, block, vectors }
 }
 
-async function checkHistogram({ source, pin }) {
+async function checkHistogram({ source, ...policy }) {
   const { open, waitFor, vectors } = harness
-  const state = await open(source, { pin })
+  const state = await open(source, policy)
   const { binding, session, ready, retired, signals, results, closed, revoked } = state
   const submit = index => {
     const { start, count, inputHex, outputBytes } = vectors.blocks[index]
@@ -194,13 +174,15 @@ function admissionCases() {
     { source: probe(), options: { override: { digest: 'c'.repeat(64) } }, reason: 'digest-verification-failed' },
     { source: probe(), options: { override: { digest: 'bad' } }, reason: 'Invalid Wasm options' },
     { source: probe(), options: { override: { signal: {} } }, reason: 'Invalid Wasm options' },
+    { source: probe(), options: { execution: 'direct' }, reason: 'Invalid Wasm execution policy' },
+    { source: probe(), options: { pin: false, execution: 'other' }, reason: 'Invalid Wasm execution policy' },
     { source: probe(), options: { timeoutMs: -1 }, reason: 'Invalid Wasm timeout' },
   ]
 }
 
 async function faults({ good, cases }) {
   const { open, block, waitFor } = harness
-  const sibling = await open(good)
+  const sibling = await open(good, { pin: false, execution: 'metered' })
   const outcomes = []
   for (const { source, action, options } of cases) {
     const bad = await open(source, options)
@@ -239,6 +221,13 @@ function invocationCases() {
       options: { failOpen: true }, reason: 'descriptor-mismatch' },
     { source: infinite, options: { pin: false }, reason: 'exhaustion' },
     { source: infinite, options: { pin: 'a'.repeat(64) }, reason: 'exhaustion' },
+    { source: infinite, options: { execution: 'metered' }, reason: 'exhaustion' },
+    { source: infinite, options: { execution: 'interpreter' }, reason: 'exhaustion' },
+    { source: infinite, options: { pin: false, execution: 'metered' }, reason: 'exhaustion' },
+    { source: probe({ work: '(drop (memory.grow (i32.const 0)))' }),
+      options: { pin: false, execution: 'metered' }, reason: 'memory-replaced' },
+    { source: probe({ work: '(global.set $delta (i64.const 8))' }),
+      options: { pin: false, execution: 'metered' }, reason: 'region-changed' },
     { source: infinite, options: { timeoutMs: 500 }, reason: 'call-timeout' },
   ]
 }
@@ -387,23 +376,15 @@ async function checkLazyModule(browser, site) {
   await page.close()
 }
 
-for (const engine of [chromium, firefox, webkit]) {
+for (const engine of engines) {
   test('Isolated Wasm worker in ' + engine.name(), { timeout: 120000 }, async t => {
     const site = await serve()
     t.after(() => site.close())
-    const browser = await engine.launch({
-      headless: true,
-      ...(engine === chromium ? { args: ['--mute-audio'] } : {}),
-      ...(engine === firefox ? { firefoxUserPrefs: { 'media.volume_scale': '0.0' } } : {}),
-    })
+    const browser = await launchBrowser(engine)
     t.after(() => browser.close())
     await t.test('Split modules load one local interpreter on first use and reuse it offline',
       () => checkLazyModule(browser, site))
-    const page = await browser.newPage()
-    await collectCoverage(page)
-    await page.goto(site.url)
-    await page.addScriptTag({ url: site.url + '/wasm.js' })
-    await page.addScriptTag({ url: site.url + '/session.js' })
+    const page = await workerPage(browser, site.url)
     await page.evaluate(installHarness, vectors)
     await page.context().setOffline(true)
     const requests = []
@@ -411,10 +392,13 @@ for (const engine of [chromium, firefox, webkit]) {
     page.on('worker', worker => workers.add(worker.url()))
     page.on('request', request => requests.push(request.url()))
 
-    await t.test('P01 both independent histogram guests, metered and pinned', async () => {
+    await t.test('P01 Rust and WAT histogram guests across all policies, including pin overrides', async () => {
       for (const source of [null, assemble(histogram)]) {
-        for (const pin of [true, false]) {
-          const outcome = await page.evaluate(checkHistogram, { source, pin })
+        for (const policy of [
+          { pin: true }, { pin: false }, { pin: true, execution: 'interpreter' },
+          { pin: false, execution: 'metered' }, { pin: true, execution: 'metered' },
+        ]) {
+          const outcome = await page.evaluate(checkHistogram, { source, ...policy })
           const counts = [1, 0, 2].map(i => {
             const { start, nonzero } = vectors.blocks[i]
             return { start, nonzero }

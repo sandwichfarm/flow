@@ -94,6 +94,33 @@ export function sourceFile(file) {
   return { path, sha256, lines, missed, unmapped: locations(unmapped), targets, testScopes: test }
 }
 
+// Show the platform-specific denominator as well as the combined gate. The
+// three Wasm builds can map the same line, or instantiate different generics.
+export function platformTotals(files, modes) {
+  let mapped = 0
+  let covered = 0
+  const missing = []
+  for (const { path, targets } of files) {
+    const lines = new Set()
+    const hits = new Set()
+    for (const mode of modes) {
+      const target = targets[mode]
+      if (!target) continue
+      const missed = new Set(target.missed)
+      for (const line of target.lines) {
+        lines.add(line)
+        if (!missed.has(line)) hits.add(line)
+      }
+    }
+    mapped += lines.size
+    covered += hits.size
+    if (hits.size < lines.size) {
+      missing.push({ path, lines: locations([...lines].filter(line => !hits.has(line))) })
+    }
+  }
+  return { mapped, covered, missing }
+}
+
 export function rust(temp) {
   const files = inventory()
   run(process.execPath, ['scripts/generate.mjs', 'histogram'], { inherit: true })
@@ -110,9 +137,13 @@ export function rust(temp) {
       console.error(error.stack)
     }
   }
+  const sources = [...files.values()].map(sourceFile).sort((a, b) => a.path.localeCompare(b.path))
+  const platforms = {
+    native: platformTotals(sources, ['native']),
+    wasm: platformTotals(sources, modes.filter(mode => mode.startsWith('wasm-'))),
+  }
   return report('rust', {
-    files: [...files.values()].map(sourceFile).sort((a, b) => a.path.localeCompare(b.path)),
-    profiles, failures,
+    files: sources, profiles, platforms, failures,
     excluded: [
       { path: '**/tests/**', reason: 'Integration tests outside production src trees.' },
       { path: 'rustc and cargo dependencies', reason: 'External code outside workspace packages.' },

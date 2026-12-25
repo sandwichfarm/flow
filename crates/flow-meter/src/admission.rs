@@ -15,6 +15,8 @@ const BAD_ABI: Error = Error::InvalidModule("missing or unexpected FLOW export")
 
 /// A statically checked processor. No guest code has run.
 pub struct Artifact<'a> {
+    #[cfg(any(test, target_arch = "wasm32"))]
+    binary: &'a [u8],
     descriptor: &'a str,
     memory_bytes: usize,
     module: Module,
@@ -29,6 +31,17 @@ impl Artifact<'_> {
     /// The fixed reservation for guest linear memory, excluding host overhead.
     pub fn memory_bytes(&self) -> usize {
         self.memory_bytes
+    }
+
+    /// Consume an admitted artifact. The original guest is never instantiated
+    /// on this path. Release the interpreter's translations before rewriting.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn program(self) -> Result<Vec<u8>> {
+        drop(self.module);
+        let program = crate::instrument::rewrite(self.binary)?;
+        Module::validate(&engine(), &program)?;
+        crate::audit::verify(self.binary, &program)?;
+        Ok(program)
     }
 
     /// Allocate private memory, check version and establish fixed mailboxes.
@@ -55,6 +68,8 @@ pub fn admit(binary: &[u8]) -> Result<Artifact<'_>> {
         .map_err(|_| Error::InvalidModule("invalid or unsupported Wasm module"))?;
     check_exports(&module)?;
     Ok(Artifact {
+        #[cfg(any(test, target_arch = "wasm32"))]
+        binary,
         descriptor,
         memory_bytes,
         module,

@@ -7,8 +7,12 @@
 
 mod admission;
 #[cfg(any(test, target_arch = "wasm32"))]
+mod audit;
+#[cfg(any(test, target_arch = "wasm32"))]
 mod bridge;
 mod descriptor;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod instrument;
 mod mailbox;
 mod processor;
 

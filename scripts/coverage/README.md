@@ -15,7 +15,7 @@ pnpm coverage --with-site
 
 `pnpm coverage` runs the protocol, SDK and examples. The site option also validates the prior browser report against every lab and theme source in the checkout. CI runs the normal workspace, protocol, browser and documentation tests separately. Timing measurements use uninstrumented builds.
 
-For a focused run, use `pnpm coverage:web`, `pnpm coverage:rust` or `node scripts/coverage.mjs --wat`. These commands replace their own reports. A full run checks the collector itself and writes `coverage/summary.json`.
+For a focused run, use `pnpm coverage:web`, `pnpm coverage:rust` or `node scripts/coverage.mjs --wat`. These commands replace their own reports. A full run checks the collector itself and writes `coverage/summary.md` and `coverage/summary.json`.
 
 ## Reading the evidence
 
@@ -38,7 +38,7 @@ The QuickJS facade and example scripts are instrumented inside the interpreter. 
 - `native` runs the workspace test binaries with LLVM instrumentation. Child invocations of the validator write their own profiles.
 - `wasm-tests` executes the wasm32 workspace test binaries through their exported test harnesses.
 - `wasm-guest` runs the independent ABI and metadata vectors against an instrumented Rust Histogram guest.
-- `wasm-meter` drives the instrumented trusted meter with an unmodified release guest. Instrumentation changes a module's exports and would interfere with guest admission.
+- `wasm-meter` drives the instrumented trusted meter with an unmodified release guest. It checks the interpreter, direct execution and the verified fuel-metered program against the same Histogram cases. Instrumentation changes a module's exports and would interfere with guest admission.
 
 A Cargo workspace wrapper selects first-party code. The isolated test crate links minicov into Wasm only during coverage. After real execution the harness copies counters out of each instance and deduplicates identical snapshots. Snapshot counts are unsuitable as absolute invocation counts. The matching LLVM tools merge those profiles and export the original binaries' line counts.
 
