@@ -168,3 +168,43 @@ fn bounds_parser_counts_nesting_locals_branches_and_size_before_compilation() {
         reject(&extra(declaration));
     }
 }
+
+#[test]
+fn counts_active_and_passive_initializers_before_instantiation() {
+    // The fixture already contains one active data segment. Only the
+    // declared table and active elements are initialized at launch.
+    let passive_data = r#"(data "x")"#.repeat(511);
+    let passive_refs = "(elem func 0)".repeat(63);
+    let table = "(table 4096 4096 funcref)";
+    let active = format!("(elem (i32.const 0) func {})", "0 ".repeat(4033));
+    let fields = format!("{table}{active}{passive_refs}{passive_data}");
+    assert!(instance(&extra(&fields)).is_ok());
+    reject(&extra(&format!(r#"{fields}(data "x")"#)));
+    reject(&extra(&format!("{fields}(elem func 0)")));
+    let over_count = format!("{table}{active}(elem func {})", "0 ".repeat(64));
+    reject(&extra(&over_count));
+    let out_of_bounds = "(table 1 1 funcref) (elem (i32.const 1) func 0)";
+    assert!(matches!(instance(&extra(out_of_bounds)), Err(Error::Trap)));
+}
+
+#[test]
+fn rejects_empty_import_sections_and_excessive_tiny_functions() {
+    // Insert a well-formed import section with a zero-length import vector.
+    // The section itself is forbidden even when it confers no authority.
+    let mut binary = compile(SOURCE);
+    let mut sections = wasmparser::BinaryReader::new(&binary[8..], 8);
+    let offset = loop {
+        let start = sections.original_position();
+        if sections.read_u8().unwrap() == 3 {
+            break start;
+        }
+        let length = sections.read_var_u32().unwrap() as usize;
+        sections.read_bytes(length).unwrap();
+    };
+    binary.splice(offset..offset, [2, 1, 0]);
+    assert!(matches!(admit(&binary), Err(Error::InvalidModule(_))));
+
+    // The pinned interpreter's strict parser rejects a large code section
+    // averaging fewer than 40 bytes per function across all launch policies.
+    reject(&extra(&"(func)".repeat(400)));
+}
