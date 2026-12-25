@@ -63,6 +63,13 @@ export async function admit(launch: Launch) {
   } catch {
     throw new GuestFault('digest-verification-failed')
   }
+  // A prior static check applies only to these same verified application bytes.
+  // Guest memory, ABI checks and the supervisor remain private to this launch.
+  if (execution === 'direct' && launch.preflight?.digest === digest) {
+    const { description, memoryBytes } = launch.preflight
+    const processor = directProcessor(instantiateGuest(bytes), memoryBytes)
+    return { description, memoryBytes, processor }
+  }
   // The host bundles this private interpreter at build time.
   const instance = new WebAssembly.Instance(interpreter)
   const meter = instance.exports as WebAssembly.Exports & Meter

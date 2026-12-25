@@ -69,6 +69,41 @@ async function installHarness(vectors) {
   globalThis.harness = { mount, open, waitFor, block, vectors }
 }
 
+async function repeatAdmission(source) {
+  const recorded = []
+  const Original = globalThis.Worker
+  globalThis.Worker = class extends Original {
+    postMessage(launch, transfers) {
+      recorded.push([launch.execution, launch.preflight?.digest === launch.digest])
+      super.postMessage(launch, transfers)
+    }
+  }
+  const opened = []
+  try {
+    async function launch(options) {
+      const { binding } = await harness.mount(source, options)
+      opened.push(binding)
+      return binding
+    }
+    const a = await launch()
+    const original = a.description.name
+    a.description.name = 'host edit'
+    const b = await launch()
+    const corrupt = await launch({ override: { bytes: Uint8Array.of(1, 2, 3) } }).then(
+      () => 'accepted', error => error.message,
+    )
+    await launch({ pin: false })
+    await launch({ pin: true, execution: 'interpreter' })
+    await launch({ pin: '0'.repeat(64) })
+    const c = await launch()
+    return { names: [original, b.description.name, c.description.name], corrupt, recorded,
+      distinct: a.port !== b.port && b.port !== c.port }
+  } finally {
+    for (const guest of opened) guest.dispose()
+    globalThis.Worker = Original
+  }
+}
+
 async function checkHistogram({ source, ...policy }) {
   const { open, waitFor, vectors } = harness
   const state = await open(source, policy)
@@ -314,6 +349,16 @@ for (const engine of engines) {
           })
         }
       }
+    })
+
+    await check('A repeated digest keeps private instances and never authorizes other policies', async page => {
+      const result = await evaluateWorkers(page, repeatAdmission, assemble(histogram))
+      assert.deepEqual(result, {
+        names: Array(3).fill(vectors.descriptor.name), distinct: true,
+        corrupt: 'Wasm launch failed (digest-verification-failed)',
+        recorded: [['direct', false], ['direct', true], ['direct', true], ['metered', false],
+          ['interpreter', false], ['metered', false], ['direct', true]],
+      })
     })
 
     await check('W01 static and dynamic admission refusals', async page => {

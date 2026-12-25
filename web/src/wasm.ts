@@ -3,9 +3,11 @@ import { isApplicationPin, isDigest, snapshotBytes } from './admission.ts'
 import type { WasmBinding, WasmOptions } from './types.ts'
 import type { Artifact, Launch, Notice } from './wasm/control.ts'
 import { prepareInterpreter } from './wasm/interpreter.ts'
+import { DirectPreflights } from './wasm/preflight.ts'
 import { launchAborted, LaunchPool, type Reservation } from './wasm/reservations.ts'
 
 const pool = new LaunchPool()
+const preflights = new DirectPreflights()
 
 interface Policy {
   signal?: AbortSignal
@@ -70,6 +72,7 @@ function supervise(
       if (data.type === 'ready') {
         if (performance.now() >= deadline) return stop('launch-timeout')
         releasePreparation()
+        preflights.remember(artifact, data)
         lease.activate(data.memoryBytes)
         live = true
         resolve({ port, description: data.description, dispose: () => stop() })
@@ -90,7 +93,8 @@ function supervise(
       terminate = monitor(worker, receive, stop)
       const { port1, port2 } = new MessageChannel()
       port = port1
-      const launch: Launch = { ...artifact, interpreter: module, port: port2, timeoutMs }
+      const preflight = preflights.lookup(artifact)
+      const launch: Launch = { ...artifact, interpreter: module, preflight, port: port2, timeoutMs }
       worker.postMessage(launch, [port2, artifact.bytes.buffer])
     }, () => stop('worker-unavailable'))
   })
