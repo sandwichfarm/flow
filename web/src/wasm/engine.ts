@@ -38,16 +38,22 @@ function interpretedProcessor(meter: Meter): Processor {
   }
 }
 
-async function processorFor(meter: Meter, memoryBytes: number, { bytes, execution }: Launch) {
+// Rapidly retired workers can stall async Wasm instantiation on Linux WebKit.
+// Keep both constructors local to the dedicated worker under its launch deadline.
+function instantiateGuest(bytes: Uint8Array<ArrayBuffer>) {
+  return new WebAssembly.Instance(new WebAssembly.Module(bytes))
+}
+
+function processorFor(meter: Meter, memoryBytes: number, { bytes, execution }: Launch) {
   if (execution === 'interpreter') return interpretedProcessor(meter)
-  if (execution === 'direct') return directProcessor((await WebAssembly.instantiate(bytes)).instance, memoryBytes)
+  if (execution === 'direct') return directProcessor(instantiateGuest(bytes), memoryBytes)
 
   // Only the verifier's audited output reaches the browser compiler in this mode.
   const length = meter.meter_program_len()
   const offset = meter.meter_program() >>> 0
   if (!offset || length <= 0 || length > PROGRAM_LIMIT) throw new GuestFault('admission-limit')
   const program = new Uint8Array(meter.memory.buffer, offset, length).slice()
-  return meteredProcessor((await WebAssembly.instantiate(program)).instance, memoryBytes)
+  return meteredProcessor(instantiateGuest(program), memoryBytes)
 }
 
 export async function admit(launch: Launch) {
@@ -58,7 +64,7 @@ export async function admit(launch: Launch) {
     throw new GuestFault('digest-verification-failed')
   }
   // The host bundles this private interpreter at build time.
-  const instance = await WebAssembly.instantiate(interpreter)
+  const instance = new WebAssembly.Instance(interpreter)
   const meter = instance.exports as WebAssembly.Exports & Meter
   staged(meter, bytes.byteLength).set(bytes)
   // All execution policies require bounded preflight before guest compilation.
@@ -69,6 +75,6 @@ export async function admit(launch: Launch) {
   const json = new TextDecoder('utf-8', { fatal: true }).decode(staged(meter, length))
   const description = readDescription(JSON.parse(json))
   const memoryBytes = meter.meter_memory_bytes()
-  const processor = await processorFor(meter, memoryBytes, launch)
+  const processor = processorFor(meter, memoryBytes, launch)
   return { description, memoryBytes, processor }
 }
