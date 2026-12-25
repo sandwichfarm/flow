@@ -5,6 +5,7 @@ import test from 'node:test'
 import { build } from 'esbuild'
 import { plugins, root } from '../../scripts/assets.mjs'
 import { collectCoverage, serve } from './server.mjs'
+import { checkLifecycle } from './wasm-lifecycle.mjs'
 import { assemble, engines, evaluateWorkers, launchBrowser, unexpectedRequests, workerTests } from './wasm-fixtures.mjs'
 
 const vectors = JSON.parse(await readFile(new URL('../../examples/histogram/vectors.json', import.meta.url)))
@@ -247,17 +248,11 @@ function invocationCases() {
   ]
 }
 
-async function saturation({ stalled, good }) {
+async function expireQueue({ stalled, good }) {
   const { mount } = harness
   const stuck = Array.from({ length: 4 }, () => mount(stalled, { timeoutMs: 300 }))
   const queued = mount(good, { pin: false, timeoutMs: 20 })
   const results = await Promise.allSettled([...stuck, queued])
-  const active = await Promise.all(Array.from({ length: 16 }, () => mount(good, { pin: false })))
-  try {
-    results.push(...await Promise.allSettled([mount(good, { pin: false })]))
-  } finally {
-    active.forEach(state => state.binding.dispose())
-  }
   return results.map(result => {
     if (result.status === 'rejected') return result.reason.message
     result.value.binding.dispose()
@@ -265,59 +260,17 @@ async function saturation({ stalled, good }) {
   })
 }
 
-async function lifecycle({ source, stalled }) {
-  const { open, mount, waitFor } = harness
-  const Native = globalThis.Worker
-  const created = []
-  const terminated = []
-  const notifications = []
-  let unavailable
-  globalThis.Worker = class extends Native {
-    constructor(...args) {
-      super(...args)
-      created.push(this)
-    }
-
-    terminate() {
-      terminated.push(this)
-      super.terminate()
-    }
-  }
+async function fillAllowance(good) {
+  const { mount } = harness
+  const active = await Promise.all(Array.from({ length: 16 }, () => mount(good, { pin: false })))
   try {
-    for (const event of [new ErrorEvent('error'), new MessageEvent('messageerror')]) {
-      const { binding, revoked } = await mount(source)
-      const worker = created.at(-1)
-      worker.dispatchEvent(event)
-      worker.dispatchEvent(new MessageEvent('messageerror'))
-      binding.dispose()
-      notifications.push(revoked)
-    }
-    const interrupt = new AbortController()
-    const blocked = mount(stalled, { override: { signal: interrupt.signal } })
-    await waitFor({ created }, 'created', 3)
-    interrupt.abort()
-    const [outcome] = await Promise.allSettled([blocked])
-    const controller = new AbortController()
-    const group = await Promise.all(Array.from({ length: 8 }, (_, i) => open(source, {
-      pin: i % 2 === 0, transfer: i < 4, override: { signal: controller.signal },
-    })))
-    controller.abort()
-    for (const state of group) state.session.close()
-    await waitFor({ terminated }, 'terminated', created.length)
-    for (const state of group) state.binding.dispose()
-    globalThis.Worker = undefined
-    try {
-      await mount(source)
-    } catch (error) {
-      unavailable = error.message
-    }
-    return {
-      aborted: outcome.reason?.name, notifications, unavailable,
-      count: terminated.length, unique: new Set(terminated).size,
-      clean: group.every(state => state.revoked.length === 0),
-    }
+    const { binding } = await mount(good, { pin: false })
+    binding.dispose()
+    return 'accepted'
+  } catch (error) {
+    return error.message
   } finally {
-    globalThis.Worker = Native
+    active.forEach(state => state.binding.dispose())
   }
 }
 
@@ -459,20 +412,11 @@ for (const engine of engines) {
       assert.deepEqual(outcomes, expected)
     })
     await check('A queued launch expires independently and the full metered allowance recovers', async page => {
-      const reasons = await evaluateWorkers(page, saturation, { stalled: probe({ version: spin }), good: probe() })
-      assert.deepEqual(reasons, [
-        ...Array(4).fill('Wasm launch failed (launch-timeout)'),
-        'Wasm queue timeout', 'Wasm admission budget exceeded',
-      ])
+      const good = probe()
+      const reasons = await evaluateWorkers(page, expireQueue, { stalled: probe({ version: spin }), good })
+      assert.deepEqual(reasons, [...Array(4).fill('Wasm launch failed (launch-timeout)'), 'Wasm queue timeout'])
+      assert.equal(await evaluateWorkers(page, fillAllowance, good), 'Wasm admission budget exceeded')
     })
-    await check('Lifecycle errors and duplicate disposal release each worker exactly once', async page => {
-      const result = await evaluateWorkers(page, lifecycle, { source: probe(), stalled: probe({ version: spin }) })
-      assert.deepEqual(result, {
-        notifications: [['worker-error'], ['worker-message-error']],
-        unavailable: 'Wasm launch failed (worker-unavailable)', aborted: 'AbortError',
-        count: 11, unique: 11,
-        clean: true,
-      })
-    })
+    await checkLifecycle(check, probe(), probe({ version: spin }))
   })
 }
