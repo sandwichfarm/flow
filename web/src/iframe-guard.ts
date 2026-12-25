@@ -1,8 +1,11 @@
 const forbidden = /^(?:iframe|frame|frameset|portal|fencedframe|object|embed|link|base)$/i
 
 export function forbiddenMarkup(html: string): boolean {
-  return /<(?:iframe|frame|frameset|portal|fencedframe|object|embed|link|base)\b/i.test(html) ||
-    /<meta\b[^>]*http-equiv/i.test(html)
+  // Follow the HTML tag-name delimiters, including CR before input normalization.
+  // A JavaScript comparison such as i<BASE; has no such delimiter.
+  // https://html.spec.whatwg.org/multipage/parsing.html#tag-name-state
+  return /<(?:iframe|frame|frameset|portal|fencedframe|object|embed|link|base)(?=[\t\n\f\r />]|$)/i.test(html) ||
+    /<meta(?=[\t\n\f\r /])[^>]*http-equiv/i.test(html)
 }
 
 function disable(target: object, key: string): void {

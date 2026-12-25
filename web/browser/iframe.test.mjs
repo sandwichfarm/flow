@@ -215,6 +215,13 @@ for (const engine of [chromium, webkit, firefox]) {
       await guardedMarkup(page)
       await reset(page)
     })
+    await t.test('the reviewed binding accepts a compact loop while rejecting actual base elements', async () => {
+      const code = 'const BASE=3;let sum=0;for(let i=0;i<BASE;i++)sum+=i;if(sum===3)' + device
+      const html = documentFor(code)
+      assert.deepEqual(await roundtrip(page, artifact(html)), expected)
+      await reset(page)
+      assert.match(await rejected(page, artifact(html + '<bAse href="/">')), /Forbidden/)
+    })
     await t.test('strict by default with a private interpreter and a rendered template', async () => {
       await addPolicy(page, "worker-src blob:; script-src 'unsafe-inline' 'wasm-unsafe-eval'")
       assert.deepEqual(await roundtrip(page, artifact(strict, false)), expected)

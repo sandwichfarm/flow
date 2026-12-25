@@ -123,6 +123,17 @@ test('the verified document is injected after hashing and policy precedes every 
   await assert.rejects(prepareIframe({ ...options, html: '<script>edited</script>' }), /mismatch/)
 })
 
+test('compact comparisons in reviewed scripts do not form HTML tag names', async t => {
+  const { options } = page(t)
+  const loop = '<script>const BASE=3;for(let i=0;i<BASE;i++)void i</script>'
+  assert.ok((await prepareIframe({ ...options, ...pin(loop) })).endsWith(loop))
+  for (const tag of ['base', 'IFRAME', 'fencedframe', 'LiNk']) {
+    for (const end of ['>', '/>', ' ', '\t', '\f', '\n', '\r', '']) {
+      await assert.rejects(prepareIframe({ ...options, ...pin(loop + '<' + tag + end) }), /Forbidden/)
+    }
+  }
+})
+
 test('embedding requires connected, local, explicitly restricted head', t => {
   const { container, policy } = page(t)
   requireEmbeddingPolicy(container)
