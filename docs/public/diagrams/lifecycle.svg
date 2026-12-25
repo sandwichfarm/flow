@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 440" role="img" aria-labelledby="title description">
+  <title id="title">One FLOW session</title>
+  <desc id="description">After admission, the host sends Open and validates Ready. Work and Result may repeat. The host drains and closes or aborts at any time.</desc>
+  <rect width="540" height="440" rx="8" fill="#102731"/>
+  <defs>
+    <marker id="toGuest" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto" viewBox="0 0 6 6">
+      <path fill="#bcfb65" d="M0 0L6 3L0 6Z"/>
+    </marker>
+    <marker id="toHost" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto" viewBox="0 0 6 6">
+      <path fill="#a5e0dc" d="M0 0L6 3L0 6Z"/>
+    </marker>
+  </defs>
+  <g stroke="#819da2" stroke-width="1.5" stroke-dasharray="4 5">
+    <path d="M74 67V363M466 67V363"/>
+  </g>
+  <g stroke="#bcfb65" stroke-width="2.3" fill="none" marker-end="url(#toGuest)">
+    <path d="M74 113H466"/><path d="M74 233H466"/><path d="M74 353H466"/>
+  </g>
+  <g stroke="#a5e0dc" stroke-width="2.3" fill="none" marker-end="url(#toHost)">
+    <path d="M466 173H74"/><path d="M466 293H74"/>
+  </g>
+  <g text-anchor="middle" font-family="system-ui,sans-serif" font-size="18" fill="#fff">
+    <text x="74" y="46" font-weight="bold">Host</text>
+    <text x="466" y="46" font-weight="bold">Guest</text>
+    <text x="270" y="46" fill="#b9ced2">Verify and bind</text>
+    <text x="270" y="100" fill="#bcfb65">Open · offer limits</text>
+    <text x="270" y="160" fill="#a5e0dc">Ready · accept limits</text>
+    <text x="270" y="220" fill="#bcfb65">Work · ticks [0, 4)</text>
+    <text x="270" y="280" fill="#a5e0dc">Result · 1,024 bytes</text>
+    <text x="270" y="340" fill="#bcfb65">Drain, then close</text>
+    <text x="270" y="404" fill="#b9ced2">The host can abort from any live state.</text>
+  </g>
+</svg>

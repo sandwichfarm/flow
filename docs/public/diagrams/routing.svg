@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 368" role="img" aria-labelledby="title description">
+  <title id="title">Host-owned audio routing</title>
+  <desc id="description">The host sends events to the source, validates the stereo reply, then sends a copy to the effect. The host checks and mixes the returned audio.</desc>
+  <rect width="540" height="368" rx="8" fill="#102731"/>
+  <rect x="28" y="33" width="158" height="300" fill="#a5e0dc" rx="5"/>
+  <rect x="350" y="33" width="162" height="120" fill="#f3f8f2" rx="5"/>
+  <rect x="350" y="213" width="162" height="120" fill="#f3f8f2" rx="5"/>
+  <g fill="#102731" text-anchor="middle" font-family="system-ui,sans-serif" font-size="18">
+    <text x="107" y="78" font-weight="bold">Host</text>
+    <text x="107" y="152">Validate</text><text x="107" y="178">and route</text>
+    <text x="107" y="284">Check and</text><text x="107" y="310">mix output</text>
+    <text x="431" y="88" font-weight="bold">Instrument</text><text x="431" y="113">Binding A</text>
+    <text x="431" y="267" font-weight="bold">Effect</text><text x="431" y="292">Binding B</text>
+  </g>
+  <g stroke="#bcfb65" stroke-width="2.5" fill="none">
+    <path d="M186 70H344L336 63M344 70L336 77M350 133H192L200 126M192 133L200 140"/>
+    <path d="M186 250H344L336 243M344 250L336 257M350 313H192L200 306M192 313L200 320"/>
+  </g>
+  <g text-anchor="middle" font-family="system-ui,sans-serif" font-size="17" fill="#bcfb65">
+    <text x="269" y="57">Timed events</text><text x="269" y="120">Stereo</text>
+    <text x="269" y="237">Stereo copy</text><text x="269" y="300">Stereo</text>
+  </g>
+</svg>

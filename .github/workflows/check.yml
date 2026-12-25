@@ -1,0 +1,74 @@
+name: Test FLOW
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conformance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: Install build and instrumentation targets
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
+          rustup toolchain install nightly-2026-12-18 --profile minimal --component llvm-tools-preview --target wasm32-unknown-unknown
+          rustup default 1.99.1
+          clang --target=wasm32-unknown-unknown -c -x c /dev/null -o "$RUNNER_TEMP/wasm-toolchain.o"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Check processors, SDK and validator
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --locked --all-targets -- -D warnings
+          cargo test --workspace --locked
+          cargo doc --workspace --locked --no-deps
+      - name: Build local host and guests
+        run: |
+          pnpm build
+          cargo run --locked -p flow-meter --bin flow-validate -- target/wasm32-unknown-unknown/release/flow_histogram.wasm
+      - name: Check binary records and guest interoperability
+        run: pnpm test
+      - name: Exercise all browser engines offline
+        run: pnpm test:browser
+      - name: Verify the local documentation lab
+        run: |
+          pnpm docs:build
+          pnpm docs:test
+      - name: Enforce executable line coverage
+        run: pnpm coverage --with-site
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: flow-line-coverage
+          path: coverage/
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: flow-browser
+          path: |
+            dist/
+            spec/
+            vectors/
+            LICENSE
+            THIRD_PARTY_NOTICES.md
+            target/wasm32-unknown-unknown/release/flow_histogram.wasm
+          if-no-files-found: error
+          retention-days: 14

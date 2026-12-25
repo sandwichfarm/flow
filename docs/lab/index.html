@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="frame-src 'none'; connect-src 'none'; object-src 'none'; worker-src blob:; base-uri 'none'; form-action 'none'; img-src 'self'; font-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Processor lab | FLOW</title>
+  <meta name="description" content="Edit a local gain processor, audition a small test signal, or compare the same byte histogram in HTML and WebAssembly.">
+  <link rel="canonical" href="https://flow.wubl.one/lab/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/fonts.css">
+  <link rel="stylesheet" href="/lab/lab.css">
+  <script type="module" src="/lab/lab.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to examples</a>
+  <header>
+    <a class="logo" href="/"><img src="/mark.svg" alt="" width="34" height="34">FLOW</a>
+    <a href="/guide/author.html">Author guide ↗</a>
+  </header>
+  <main id="content">
+    <div class="top">
+      <div>
+        <p class="label">Local runtime / FLOW 1.0</p>
+        <h1>Processor lab</h1>
+      </div>
+      <p>Run a single block in your browser. Edits stay on this page and disappear on reload. Playback starts only when you press play.</p>
+    </div>
+    <noscript>Enable JavaScript to run the lab. Read the <a href="/guide/author.html">complete HTML example</a> without it.</noscript>
+    <fieldset id="project">
+      <legend>Choose an example</legend>
+      <label><input type="radio" name="example" value="gain" checked>01 &nbsp; Stereo gain</label>
+      <label><input type="radio" name="example" value="histogram">02 &nbsp; Byte histogram</label>
+    </fieldset>
+    <div class="bench">
+      <section class="editor">
+        <div class="bar">
+          <h2><label for="source" id="filename">gain.html</label></h2>
+          <button type="button" id="reset">Reset example</button>
+        </div>
+        <textarea id="source" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+          aria-describedby="hint" rows="20" maxlength="1048576"></textarea>
+        <p id="hint">Edit the HTML above or paste a complete document for this example. Run again to check the new bytes.</p>
+      </section>
+      <section class="monitor" aria-labelledby="heading">
+        <h2 id="heading">Stereo gain</h2>
+        <div id="audio-settings">
+          <p>Change the gain and run. The host puts one parameter event at frame zero of a 512-frame stereo test tone.</p>
+          <div class="setting">
+            <label for="gain">Gain</label>
+            <input id="gain" type="range" min="0" max="2" step="0.01" value="0.5">
+            <output id="factor" for="gain">0.50×</output>
+          </div>
+        </div>
+        <div id="byte-settings" hidden>
+          <p>Count each byte in the HTML guest and a compiled Rust guest. Compare all 256 bins byte for byte.</p>
+          <label for="bytes">Decimal bytes, separated by spaces</label>
+          <input id="bytes" value="0 7 7 255" maxlength="255" spellcheck="false">
+        </div>
+        <button id="run" type="button" disabled>Run HTML</button>
+        <p role="status" id="status">Loading the local runtime…</p>
+        <figure id="scope">
+          <figcaption class="label">Left channel / 48 kHz</figcaption>
+          <svg viewBox="0 0 512 176" role="img" aria-labelledby="plot-title">
+            <title id="plot-title">A dashed line shows the test tone. A solid line shows the output after a run.</title>
+            <path d="M0 44H512 M0 88H512 M0 132H512 M128 0V176 M256 0V176 M384 0V176" class="grid"/>
+            <polyline id="input-line" class="input"/>
+            <polyline id="output-line" class="result"/>
+          </svg>
+          <div class="levels"><span>Input peak 0.250</span><strong id="peak">Output —</strong></div>
+        </figure>
+        <div id="preview" hidden>
+          <audio id="player" aria-label="Processed stereo tone" controls preload="metadata"></audio>
+          <p>The preview repeats the block for one second at reduced volume with short fades.</p>
+        </div>
+        <div id="counts" hidden>
+          <h3>Counts by byte</h3>
+          <pre id="bins"></pre>
+        </div>
+      </section>
+    </div>
+    <div id="binding" hidden></div>
+    <footer>
+      <p>These are restricted local guests. The host disposes each instance after one block.</p>
+      <a href="/guide/compiled.html">Build the Rust guest ↗</a>
+      <a href="/flow-lab.html" download="flow-lab.html" id="download">Save offline lab ↓</a>
+    </footer>
+  </main>
+</body>
+</html>
