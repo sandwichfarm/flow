@@ -48,7 +48,14 @@ jobs:
       - name: Check binary records and guest interoperability
         run: pnpm test
       - name: Exercise all browser engines offline
+        id: engines
         run: pnpm test:browser
+      - name: Check WebKit worker launch phases under Playwright
+        if: ${{ !cancelled() && steps.engines.outcome != 'skipped' }}
+        run: timeout 120 node web/browser/wasm-webkit-probe.mjs
+      - name: Check WebKit worker launch phases without the inspector
+        if: ${{ !cancelled() && steps.engines.outcome != 'skipped' }}
+        run: timeout 120 node web/browser/wasm-webkit-probe.mjs --native
       - name: Verify the local documentation lab
         run: |
           pnpm docs:build
