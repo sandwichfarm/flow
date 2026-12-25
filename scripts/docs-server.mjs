@@ -21,8 +21,10 @@ export function codeBlock(markdown, language) {
 
 async function demonstration() {
   const page = await readFile(join(output, 'guide/host.md'), 'utf8')
+  const source = page.split('\n## Send one request\n')[1]?.split('\n## ')[0]
+  if (!source) throw Error('Missing host walkthrough')
   const result = await build({
-    stdin: { contents: codeBlock(page, 'js'), resolveDir: resolve('docs'), sourcefile: 'host.mjs' },
+    stdin: { contents: codeBlock(source, 'js'), resolveDir: resolve('docs'), sourcefile: 'host.mjs' },
     write: false, format: 'esm', bundle: true, loader: { '.html': 'text' },
   })
   return new Map([
