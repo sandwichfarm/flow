@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { SourceMap } from 'node:module'
@@ -12,6 +13,14 @@ import { applyLcov, platformTotals, sourceFile } from '../../scripts/coverage/ru
 import { moduleFrom, profilerTool } from '../../scripts/coverage/rust-build.mjs'
 
 const file = relative(process.cwd(), import.meta.filename)
+
+test('the coverage wrapper forwards Cargo binary paths with hyphenated names', () => {
+  const name = 'CARGO_BIN_EXE_flow-validate'
+  const value = '/target/with spaces/debug/flow-validate'
+  const env = { ...process.env, [name]: value }
+  const output = execFileSync('scripts/coverage/rustc.sh', ['printenv', name], { env, encoding: 'utf8' })
+  assert.equal(output, value + '\n')
+})
 
 function temporary(t) {
   const temp = mkdtempSync(join(tmpdir(), 'flow-coverage-test-'))

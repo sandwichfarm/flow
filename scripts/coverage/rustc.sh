@@ -1,4 +1,5 @@
-#!/bin/sh
+#!/usr/bin/env bash
+# Dash drops Cargo variables with hyphens, including CARGO_BIN_EXE_flow-validate.
 # Cargo invokes this wrapper only for workspace crates. Keep third-party
 # objects uninstrumented, including the profiler itself.
 set -eu
