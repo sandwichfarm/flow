@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 310" role="img" aria-labelledby="title description">
   <title id="title">Work layout for a four-byte histogram</title>
-  <desc id="description">A 52-byte iframe record has 32 bytes of header, 16 bytes of metadata and 4 bytes of input. The Wasm call takes a 24-byte prefix plus the same 4 bytes of input.</desc>
+  <desc id="description">A 52-byte packed iframe record has 32 bytes of header, 16 bytes of metadata and 4 bytes of input. The Wasm call takes a 24-byte prefix plus the same 4 bytes of input.</desc>
   <rect width="540" height="310" rx="8" fill="#102731"/>
   <g font-family="system-ui,sans-serif" font-size="18">
     <g fill="#f3f8f2" font-weight="bold">
-      <text x="36" y="46">Iframe Work</text>
+      <text x="36" y="46">Packed iframe Work</text>
       <text x="504" y="46" text-anchor="end">52 bytes</text>
       <text x="36" y="188">Wasm Work</text>
       <text x="504" y="188" text-anchor="end">28 bytes</text>

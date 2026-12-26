@@ -78,7 +78,7 @@ Exercise deadline expiry with the timer callback delayed until after an answer a
 | --- | --- | --- |
 | F01 | Optional signed host with no selector, explicit default, FLOW, malformed, unknown or duplicate selectors | Bind exactly the authorized protocol or refuse before frame creation. Identical bytes under two selectors do not share authority |
 | F02 | Invalid first message, extra or repeated handoff, child context, replacement, revocation or delayed callback | Only the single registered document can acquire the binding. Close ports, remove the frame and prevent subsequent delivery on failure |
-| F03 | Work requests 4,096 bytes. Compare a 4,128-byte Result with no metadata against one truncated by a byte | Only the exact answer can commit. Charge the full backing allocation |
+| F03 | Work requests 4,096 bytes. Compare a 4,128-byte packed Result without metadata against one truncated by a byte. On a native binding, compare a 4,096-byte result buffer against a 4,095-byte buffer | Only the exact answer can commit. Charge the full backing allocation |
 | F04 | Forbidden markup, unavailable interpreter, excessive controls, allocation or execution | Refuse or stop within policy. No privileged fallback. Preserve a healthy sibling |
 | F05 | Send whole exclusive, borrowed, aliased and sliced inputs. Hold an old output view and try subsequent writes | Successful move detaches the sender. Borrowers remain usable. No disclosure of neighbouring bytes and no later output writable through an old view |
 | F06 | Change a native property, add an unexpected port, vary raw length or reuse a backing across fields | Reject before commit and close all unexpected capabilities. Preserve the active profile and exact interval checks |

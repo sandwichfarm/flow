@@ -237,6 +237,25 @@ test('interleaved control ordinals, late suppression and staged duplicates are d
   assert.equal(p.session.available, 4)
 })
 
+test('F03 checks the exact native payload before the profile observes a result', t => {
+  for (const size of [4095, 4096, 4097]) {
+    let checks = 0
+    const p = fixture(t, {
+      offer: { ...offer, maxBytes: 8192 },
+      validateResult() { checks++; return true },
+    })
+    p.ready({ ...native, maxBytes: 8192 })
+    assert.equal(p.session.work({ ...work, outputBytes: 4096 }), 1)
+    const data = new ArrayBuffer(size)
+    p.receive(answer(1, { data, meta: undefined }))
+    const exact = size === 4096
+    assert.equal(checks, exact ? 1 : 0)
+    assert.deepEqual(p.closed, exact ? [] : ['invalid-result'])
+    assert.deepEqual(p.answers.map(result => result.data.byteLength), exact ? [4096] : [])
+    if (exact) assert.equal(p.answers[0]!.data.buffer, data)
+  }
+})
+
 test('a stale generation cannot keep a current reservation alive past its deadline', t => {
   let now = 0
   t.mock.method(performance, 'now', () => now)

@@ -12,7 +12,7 @@ FLOW is an experimental local processing protocol. An application sends a bounde
 
 ## Compare one result
 
-At 48 kHz, 512 frames of stereo Float32 audio occupy 4,096 bytes. An iframe Result with no metadata adds a 32-byte header. The corresponding Wasm Work call returns 4,096 raw sample bytes. The browser host may wrap those bytes for transport from a worker.
+At 48 kHz, 512 frames of stereo Float32 audio occupy 4,096 bytes. With the [native browser carrier](spec/wire.md#native-work-and-result), the iframe transfers one 4,096-byte sample buffer. Request fields travel alongside it. The browser determines the size of those fields in transit. With packed records, the same Result without metadata occupies 4,128 bytes including its header. A [Wasm Work call](spec/wasm.md) returns 4,096 raw sample bytes in private memory. Account separately for delivery from the worker.
 
 ## Count four bytes
 

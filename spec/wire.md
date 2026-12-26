@@ -141,4 +141,4 @@ a1 6b 6f 75 74 70 75 74 42 79 74 65 73 19 04 00
 00 01 00 7f ff ff
 ```
 
-The 16-byte map ends exactly at offset 48. A Result without metadata is 1,056 bytes. A separate request for 4,096 bytes with no result metadata requires a 4,128-byte Result. A 4,127-byte message fails either framing or the pending length check, even if its data length field was shortened to match.
+The 16-byte map ends exactly at offset 48. A packed Result without metadata is 1,056 bytes. A separate request for 4,096 bytes with no result metadata requires a 4,128-byte packed Result. A 4,127-byte message fails either framing or the pending length check, even if its data length field was shortened to match. On the [native carrier](#native-work-and-result) the corresponding buffer contains exactly 4,096 bytes and the fields travel separately.

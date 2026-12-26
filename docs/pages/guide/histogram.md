@@ -22,7 +22,7 @@ This is the editable half of the <a href="/lab/" target="_self" rel="external">l
 
 ## Follow the bytes
 
-![An iframe Work record contains a 32-byte header, 16 bytes of metadata and 4 input bytes. A Wasm Work input contains a 24-byte prefix and the same 4 input bytes.](/diagrams/bytes.svg)
+![A packed iframe Work record contains a 32-byte header, 16 bytes of metadata and 4 input bytes. A Wasm Work input contains a 24-byte prefix and the same 4 input bytes.](/diagrams/bytes.svg)
 
 **Packed browser record.** The Work record carries a 32-byte prefix. The metadata map `{ outputBytes: 1024 }` encodes to 16 bytes, already aligned. Four input bytes follow, for **52 bytes** total. The Result has no metadata and carries 1,024 raw output bytes after its 32-byte prefix, for **1,056 bytes**.
 
