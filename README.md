@@ -61,7 +61,7 @@ rustup toolchain install nightly-2026-12-18 --profile minimal --component llvm-t
 pnpm coverage --with-site
 ```
 
-The line check also needs Clang with a Wasm backend. Use LLVM on macOS. Run the tests after building the repository. Each test opens only local fixtures. The [coverage records](evidence/7187499/README.md) include source hashes, per-file totals and separate macOS and Linux results for the revision pinned in Wubl.
+The line check also needs Clang with a Wasm backend. Use LLVM on macOS. Run the tests after building the repository. Each test opens only local fixtures. The [coverage records](evidence/f40b387/README.md) include the 4,301 executable lines, per-file hashes, the first Linux WebKit timeout and the follow-up with unchanged production code.
 
 ## Trust boundary
 
