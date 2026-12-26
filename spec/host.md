@@ -18,7 +18,9 @@ Keep the original bytes, their trusted digest, the chosen projection, profile, a
 
 Keep a separate record of each live binding. Track phase, generation, offer, selected limits, command ordinals, pending work, retained outputs, control budgets and earliest deadline. A scheduler for several processors also needs a global ledger. Limit startup concurrency, idle lifetime and retained bytes across sessions. A closing instance can still occupy resources.
 
-The browser SDK accepts an optional `signal` of type `AbortSignal` on both mount functions. Abort before handoff rejects the mount with `AbortError`, releases pending resources and skips the live binding's revocation callback. After handoff use the binding's `dispose()` and close its session explicitly.
+The browser SDK accepts an optional `signal` of type `AbortSignal` on both mount functions. Abort before handoff rejects the mount with `AbortError` and skips the live binding's revocation callback. Release resources as the underlying operations settle. After handoff use the binding's `dispose()` and close its session explicitly.
+
+The reference browser SDK reserves a reviewed [processor worker](./isolation.md#reviewed-processor-worker) slot before checking the document and program digests. A cancelled check that is still running occupies its slot. A replacement can therefore be refused even after the caller received `AbortError`. Keep the refusal visible. Admit a fresh generation only when capacity returns, under the same authorization and startup limits.
 
 The reference browser SDK selects a Wasm policy once per mount. Other hosts can make their own selection under the [isolation rules](./isolation.md). The host supplies `execution` and `applicationPin` independently of the artifact.
 
