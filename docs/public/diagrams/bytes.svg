@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 310" role="img" aria-labelledby="title description">
+  <title id="title">Work layout for a four-byte histogram</title>
+  <desc id="description">A 52-byte iframe record has 32 bytes of header, 16 bytes of metadata and 4 bytes of input. The Wasm call takes a 24-byte prefix plus the same 4 bytes of input.</desc>
+  <rect width="540" height="310" rx="8" fill="#102731"/>
+  <g font-family="system-ui,sans-serif" font-size="18">
+    <g fill="#f3f8f2" font-weight="bold">
+      <text x="36" y="46">Iframe Work</text>
+      <text x="504" y="46" text-anchor="end">52 bytes</text>
+      <text x="36" y="188">Wasm Work</text>
+      <text x="504" y="188" text-anchor="end">28 bytes</text>
+    </g>
+    <g fill="#a5e0dc"><path d="M36 64h288v46H36zM36 204h216v46H36z"/></g>
+    <path d="M324 64h144v46H324z" fill="#f5f8ee"/>
+    <path d="M468 64h36v46h-36zM252 204h36v46h-36z" fill="#bcfb65"/>
+    <g text-anchor="middle" fill="#102731" font-weight="600">
+      <text x="180" y="94">Header · 32</text><text x="396" y="94">Metadata · 16</text><text x="486" y="94">4</text>
+      <text x="144" y="234">Prefix · 24</text><text x="270" y="234">4</text>
+    </g>
+    <g fill="#c6d6d7" text-anchor="middle" font-family="monospace">
+      <text x="36" y="134">0</text><text x="324" y="134">32</text><text x="468" y="134">48</text>
+      <text x="36" y="274">0</text><text x="252" y="274">24</text>
+    </g>
+    <text fill="#bcfb65" x="309" y="233">Input · 00 07 07 ff</text>
+  </g>
+</svg>

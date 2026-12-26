@@ -1,0 +1,17 @@
+[package]
+name = "flow-histogram"
+description = "An eight-bit histogram processor for FLOW"
+version = "0.1.0"
+license = "MIT"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+flow-guest = { path = "../../crates/flow-guest" }
+
+[dev-dependencies]
+wat = "=1.245.1"

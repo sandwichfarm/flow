@@ -1,0 +1,256 @@
+{
+  "protocol": "flow",
+  "major": 1,
+  "minor": 0,
+  "endianness": {
+    "fixedFields": "little",
+    "cbor": "big"
+  },
+  "limits": {
+    "tickMax": 9007199254740991,
+    "ordinalMax": 4294967295,
+    "dataBytes": 4194304,
+    "metadataBytes": 65536,
+    "metadataItems": 16384,
+    "metadataDepth": 24,
+    "capacity": 256,
+    "faultTextBytes": 128
+  },
+  "record": {
+    "prefixBytes": 32,
+    "dataAlignment": 8,
+    "fields": [
+      {
+        "name": "major",
+        "offset": 0,
+        "type": "u8"
+      },
+      {
+        "name": "op",
+        "offset": 1,
+        "type": "u8"
+      },
+      {
+        "name": "flags",
+        "offset": 2,
+        "type": "u16"
+      },
+      {
+        "name": "generation",
+        "offset": 4,
+        "type": "u32"
+      },
+      {
+        "name": "id",
+        "offset": 8,
+        "type": "u32"
+      },
+      {
+        "name": "count",
+        "offset": 12,
+        "type": "u32"
+      },
+      {
+        "name": "start",
+        "offset": 16,
+        "type": "u64"
+      },
+      {
+        "name": "metadataBytes",
+        "offset": 24,
+        "type": "u32"
+      },
+      {
+        "name": "dataBytes",
+        "offset": 28,
+        "type": "u32"
+      }
+    ]
+  },
+  "operations": [
+    {
+      "op": 1,
+      "name": "Open",
+      "sender": "host",
+      "id": "zero",
+      "metadata": "Open",
+      "data": "none"
+    },
+    {
+      "op": 2,
+      "name": "Ready",
+      "sender": "guest",
+      "id": "zero",
+      "metadata": "Ready",
+      "data": "none"
+    },
+    {
+      "op": 3,
+      "name": "Work",
+      "sender": "host",
+      "id": "next",
+      "metadata": "Work",
+      "data": "input"
+    },
+    {
+      "op": 4,
+      "name": "Result",
+      "sender": "guest",
+      "id": "work",
+      "metadata": "optional",
+      "data": "output"
+    },
+    {
+      "op": 5,
+      "name": "Signal",
+      "sender": "both",
+      "id": "next",
+      "metadata": "required",
+      "data": "optional"
+    },
+    {
+      "op": 6,
+      "name": "Cancel",
+      "sender": "host",
+      "id": "work",
+      "metadata": "none",
+      "data": "none"
+    },
+    {
+      "op": 7,
+      "name": "Retired",
+      "sender": "guest",
+      "id": "work",
+      "metadata": "none",
+      "data": "none",
+      "hostUse": "requested-native-presentation-receipt"
+    },
+    {
+      "op": 8,
+      "name": "Fault",
+      "sender": "guest",
+      "id": "zero-or-work",
+      "metadata": "text",
+      "data": "none"
+    },
+    {
+      "op": 9,
+      "name": "Close",
+      "sender": "both",
+      "id": "zero",
+      "metadata": "none",
+      "data": "none"
+    }
+  ],
+  "wasm": {
+    "abi": 65536,
+    "descriptorSection": "flow.descriptor",
+    "descriptorBytes": 16384,
+    "artifactBytes": 4194304,
+    "pageBytes": 65536,
+    "minPages": 1,
+    "maxPages": 512,
+    "regionAlignment": 8,
+    "regionMaxBytes": 4259864,
+    "calls": {
+      "Open": 1,
+      "Work": 3,
+      "Signal": 5,
+      "Close": 9
+    },
+    "guestErrors": {
+      "unsupported": -1,
+      "invalid": -2,
+      "space": -3,
+      "failed": -4
+    },
+    "work": {
+      "prefixBytes": 24,
+      "dataAlignment": 8,
+      "fields": [
+        {
+          "name": "start",
+          "offset": 0,
+          "type": "u64"
+        },
+        {
+          "name": "count",
+          "offset": 8,
+          "type": "u32"
+        },
+        {
+          "name": "metadataBytes",
+          "offset": 12,
+          "type": "u32"
+        },
+        {
+          "name": "inputBytes",
+          "offset": 16,
+          "type": "u32"
+        },
+        {
+          "name": "outputBytes",
+          "offset": 20,
+          "type": "u32"
+        }
+      ]
+    },
+    "signal": {
+      "prefixBytes": 4,
+      "dataAlignment": 8,
+      "fields": [
+        {
+          "name": "metadataBytes",
+          "offset": 0,
+          "type": "u32"
+        }
+      ]
+    }
+  },
+  "native": {
+    "carrier": "native",
+    "work": 3,
+    "result": 4,
+    "fields": [
+      "op",
+      "generation",
+      "id",
+      "start",
+      "count",
+      "outputBytes",
+      "elapsedMs",
+      "data",
+      "auxiliary",
+      "meta",
+      "signals",
+      "receipt"
+    ],
+    "capacity": 51,
+    "charge": {
+      "frame": 128,
+      "container": 16,
+      "scalar": 9,
+      "textUnit": 3,
+      "key": 8,
+      "keyUnit": 2
+    },
+    "limits": {
+      "keys": 16,
+      "asciiKeyBytes": 128,
+      "textUnits": 512,
+      "listEntries": 64,
+      "signals": 64,
+      "signalBytes": 262144,
+      "workBytes": 16777216,
+      "stageBytes": 33587200,
+      "heldControls": 256,
+      "heldPackedBytes": 1048576,
+      "heldDecodedBytes": 1048576
+    },
+    "presentation": {
+      "request": "receipt",
+      "accept": 7,
+      "discard": 6
+    }
+  }
+}
