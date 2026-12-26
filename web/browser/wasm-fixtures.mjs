@@ -92,9 +92,36 @@ export async function evaluateWorkers(page, run, args) {
   return result
 }
 
-function workerTraffic(page) {
+// Observe the coverage stream already emitted by the instrumented build.
+// Blob URLs correlate instances locally. Only numeric source positions leave
+// this listener, even if a worker prints unrelated data before it fails.
+function coverageTails(page, token) {
+  const tails = new Map()
+  const prefix = token + '|worker|'
+  page.on('console', message => {
+    if (message.type() !== 'debug') return
+    const text = message.text()
+    if (!text.startsWith(prefix)) return
+    const hit = /^(0|[1-9]\d{0,7})\|([1-9]\d{0,7})$/.exec(text.slice(prefix.length))
+    if (!hit) return
+    const url = message.worker()?.url() || message.location().url
+    if (!url?.startsWith('blob:')) return
+    let trace = tails.get(url)
+    if (!trace) {
+      trace = { count: 0, tail: [] }
+      tails.set(url, trace)
+    }
+    trace.count++
+    if (trace.tail.length === 8) trace.tail.shift()
+    trace.tail.push([Number(hit[1]), Number(hit[2])])
+  })
+  return url => tails.get(url) ?? { count: 0, tail: [] }
+}
+
+export function workerTraffic(page, token = process.env.FLOW_COVERAGE_TOKEN) {
   const requests = []
   const targets = new Map()
+  const coverage = token && coverageTails(page, token)
   page.on('request', request => requests.push(request.url()))
   page.on('worker', worker => {
     targets.set(worker.url(), 'attached')
@@ -106,6 +133,7 @@ function workerTraffic(page) {
       const trace = await page.evaluate(() => workerLifecycle.trace())
       return trace.map(({ url, events }) => ({
         requested: requests.includes(url), target: targets.get(url) ?? 'unobserved', events,
+        ...(coverage && { coverage: coverage(url) }),
       }))
     },
   }
@@ -134,7 +162,7 @@ export function workerTests(t, browser, url, prepare) {
       assert.deepEqual(unexpectedRequests(url, audit.trusted, traffic.requests), [])
       assert.equal(page.frames().length, 1)
     } catch (error) {
-      const trace = await traffic.diagnostics().catch(failure => failure.message)
+      const trace = await traffic.diagnostics().catch(() => 'Worker trace unavailable')
       subtest.diagnostic('Worker events in milliseconds ' + JSON.stringify(trace))
       throw error
     }

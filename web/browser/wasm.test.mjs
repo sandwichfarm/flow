@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { basename } from 'node:path'
 import test from 'node:test'
 import { build } from 'esbuild'
@@ -7,7 +8,9 @@ import { collectCoverage, serve } from './server.mjs'
 import { admissionCases, histogram, probe, section, spin, vectors } from './wasm-guest.mjs'
 import { checkLifecycle } from './wasm-lifecycle.mjs'
 import { nativeWork } from './wasm-native.mjs'
-import { assemble, engines, evaluateWorkers, launchBrowser, unexpectedRequests, workerTests } from './wasm-fixtures.mjs'
+import {
+  assemble, engines, evaluateWorkers, launchBrowser, unexpectedRequests, workerTests, workerTraffic,
+} from './wasm-fixtures.mjs'
 
 // This harness is evaluated inside a disposable browser page. All requests
 // after setup are private port transfers or direct worker supervision.
@@ -241,9 +244,17 @@ async function expireQueue({ stalled, good }) {
   })
 }
 
-async function fillAllowance(good) {
-  const { mount } = harness
-  const active = await Promise.all(Array.from({ length: 16 }, () => mount(good, { pin: false })))
+async function fillAllowance(good, { mount } = harness) {
+  const launches = Array.from({ length: 16 }, () => mount(good, { pin: false }))
+  let active
+  try {
+    active = await Promise.all(launches)
+  } catch (error) {
+    // A sibling may still be starting. Retire each successful binding once,
+    // even if cleanup itself fails, and preserve the first launch failure.
+    await Promise.allSettled(launches.map(async launch => (await launch).binding.dispose()))
+    throw error
+  }
   try {
     const { binding } = await mount(good, { pin: false })
     binding.dispose()
@@ -254,6 +265,55 @@ async function fillAllowance(good) {
     active.forEach(state => state.binding.dispose())
   }
 }
+
+test('Launch fixture retires early and late siblings without replacing a failed admission', async () => {
+  const failure = new Error('admission failed')
+  const late = Promise.withResolvers()
+  const retired = []
+  let count = 0
+  const attempt = fillAllowance(null, {
+    async mount() {
+      const index = count++
+      if (index === 15) throw failure
+      if (index === 2) await late.promise
+      const dispose = () => {
+        retired.push(index)
+        if (index === 3) throw new Error('cleanup failed')
+      }
+      return { binding: { dispose } }
+    },
+  })
+  assert.equal(count, 16)
+  const original = assert.rejects(attempt, error => error === failure)
+  await Promise.resolve()
+  late.resolve()
+  await original
+  assert.equal(count, 16)
+  assert.deepEqual(retired.sort((a, b) => a - b), Array.from({ length: 15 }, (_, i) => i))
+})
+
+test('Launch fixture reports only bounded per-worker coverage positions on failure', async () => {
+  const urls = ['blob:first', 'blob:second', 'blob:third']
+  const page = Object.assign(new EventEmitter(), { evaluate: async () => urls.map(url => ({ url, events: [] })) })
+  const traffic = workerTraffic(page, 'private')
+  function emit(index, text) {
+    page.emit('console', {
+      type: () => 'debug', text: () => text, worker: () => index === 1 ? null : { url: () => urls[index] },
+      location: () => ({ url: urls[index] }),
+    })
+  }
+  for (let i = 1; i <= 10; i++) emit(0, 'private|worker|0|' + i)
+  emit(1, 'private|worker|8|2')
+  emit(0, 'private|worker|8|2|extra')
+  emit(1, 'private|page|8|2')
+  emit(2, 'wrong|worker|8|2')
+  const trace = await traffic.diagnostics()
+  assert.deepEqual(trace.map(row => row.coverage), [
+    { count: 10, tail: Array.from({ length: 8 }, (_, i) => [0, i + 3]) },
+    { count: 1, tail: [[8, 2]] }, { count: 0, tail: [] },
+  ])
+  assert.doesNotMatch(JSON.stringify(trace), /blob:|private|extra/)
+})
 
 async function esmAssets() {
   const { outputFiles } = await build({
