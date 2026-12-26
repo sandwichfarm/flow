@@ -1,7 +1,10 @@
 import { decodeValue, encodeValue } from './cbor.ts'
 import { GuestEndpoint, GuestFault } from './executor.ts'
 import { ownFields, readDescription } from './negotiation.ts'
-import type { Callbacks, Description, FlowAPI } from './types.ts'
+import type { Callbacks, Description, FlowAPI, IframeOptions } from './types.ts'
+
+const Bytes = Uint8Array
+const now = performance.now.bind(performance)
 
 function validHooks(hooks: object): hooks is Callbacks {
   return Object.hasOwn(hooks, 'process') && Object.values(hooks).every((fn: unknown) =>
@@ -17,13 +20,15 @@ function registration(description: Description, callbacks: Callbacks) {
 }
 
 /** Install only in the trusted bootstrap. The returned facade grants no access to the port. */
-export function installGuest(port: MessagePort, onClosed?: (reason: string) => void): FlowAPI {
-  return installControlledGuest(port, onClosed).api
+export function installGuest(port: MessagePort, onClosed?: (reason: string) => void,
+  dispatch?: IframeOptions['dispatch']): FlowAPI {
+  return installControlledGuest(port, onClosed, dispatch).api
 }
 
 /** The trusted renderer retains control. Only api may cross the guest boundary. */
-export function installControlledGuest(port: MessagePort, onClosed?: (reason: string) => void) {
-  const endpoint = new GuestEndpoint(port, onClosed)
+export function installControlledGuest(port: MessagePort, onClosed?: (reason: string) => void,
+  dispatch?: IframeOptions['dispatch']) {
+  const endpoint = new GuestEndpoint(port, onClosed, dispatch)
 
   function synchronous(value: unknown) {
     if (value instanceof Promise) {
@@ -49,21 +54,33 @@ export function installControlledGuest(port: MessagePort, onClosed?: (reason: st
     const { snapshot, open, process, signal, close } = guest
     endpoint.define({
       open(offer) {
-        const { profile, capacity, maxBytes } = offer
+        const { profile, capacity, maxBytes, carrier } = offer
         if (snapshot.profile !== profile) throw new GuestFault('unsupported-profile')
         action(open?.(offer))
-        return { profile, capacity, maxBytes, minor: 0, description: snapshot }
+        const ready = { profile, capacity, maxBytes, minor: 0, description: snapshot }
+        return carrier === 'native' ? { ...ready, carrier } : ready
       },
       process(work) {
         const { start, count, meta } = work
+        if (work.carrier === 'native') {
+          const output = new Bytes(work.outputBytes)
+          const input = work.input ?? new Bytes(0)
+          const block = { start, count, input, auxiliary: work.auxiliary, output, meta,
+            carrier: work.carrier }
+          const begin = now()
+          const result = synchronous(process(block))
+          const elapsedMs = now() - begin
+          // Use the original allocation even if the callback has replaced block.output.
+          return { data: output, meta: result, elapsedMs }
+        }
         // A wire subarray would expose private ordinals through its backing store.
-        const input = work.input?.slice() ?? new Uint8Array(0)
-        const output = new Uint8Array(work.outputBytes)
+        const input = work.input ? new Bytes(work.input) : new Bytes(0)
+        const output = new Bytes(work.outputBytes)
         const result = synchronous(process({ start, count, input, output, meta }))
         return { data: output, meta: result }
       },
       signal(meta, data) {
-        action(signal?.(meta, data?.slice()))
+        action(signal?.(meta, data && new Bytes(data)))
       },
       close() {
         action(close?.())
@@ -73,5 +90,5 @@ export function installControlledGuest(port: MessagePort, onClosed?: (reason: st
 
   const api = Object.freeze({ define, signal: endpoint.signal })
   const control = (callback: () => void) => endpoint.control(() => action(callback()))
-  return { api, control }
+  return { api, control, stage: endpoint.stage }
 }

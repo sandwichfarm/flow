@@ -50,6 +50,8 @@ const entries = [
   ['bootstrap', 'bootstrapSource', 'bootstrap'],
   ['strict-worker', 'strictWorkerSource', 'strict/worker'],
   ['strict-bootstrap', 'strictBootstrapSource', 'strict-bootstrap'],
+  ['processor-worker', 'processorWorker', 'processor-worker'],
+  ['processor-bootstrap', 'processorBootstrap', 'processor-bootstrap'],
   ['wasm-worker', 'wasmWorker', 'wasm/worker'],
 ]
 const names = new Set(['meter', 'histogram', ...entries.map(([key]) => key)])

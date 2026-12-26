@@ -23,7 +23,7 @@ export async function dispatch(source, profile, work) {
   const { promise, resolve, reject } = Promise.withResolvers()
   const binding = await mount(source, reject)
   const audio = profile === 'wubl.audio/1'
-  const offer = { profile, minor: 0, rate: audio ? 48000 : 1, capacity: 1, maxBytes: 65536 }
+  const offer = { profile, minor: 0, carrier: 'native', rate: audio ? 48000 : 1, capacity: 1, maxBytes: 65536 }
   const timer = setTimeout(() => reject('Processor did not complete the block in time.'), 5000)
   let session
   let sent = false
@@ -52,9 +52,12 @@ export async function dispatch(source, profile, work) {
         else reject('Unexpected processor signal.')
       },
       onClosed: reject,
-      onResult({ meta, data }) {
+      onResult({ meta, data, signals }) {
         if (meta !== undefined) reject('Unexpected result metadata for this example.')
+        else if (signals) reject('Unexpected processor signal.')
         else resolve(data)
+        // The lab displays its own verified output. Decline all guest paints.
+        return false
       },
     })
     return await promise

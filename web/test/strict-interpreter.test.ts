@@ -36,6 +36,34 @@ test('the editable gain effect handles ordered automation and exact state restor
   assert.throws(() => signal({ type: 'configure', encoding: 'i16', channels: 1 }))
 })
 
+test('split input becomes one private metered span and the destination starts at zero', async t => {
+  const vm = await createInterpreter(guest(`
+    process({input, output, auxiliary}) {
+      if (auxiliary !== undefined || output.some(x => x)) throw Error('private layout exposed')
+      output.set(input)
+      input.fill(255)
+      return input.length
+    }
+  `))
+  t.after(() => vm.dispose())
+  const storage = Uint8Array.of(99, 1, 2, 3, 4, 99)
+  const first = storage.subarray(1, 3)
+  const second = storage.subarray(3, 5)
+  const output = new Uint8Array(4).fill(17)
+  const invoke = (input: Uint8Array, auxiliary?: Uint8Array) =>
+    vm.call({ name: 'process', input, auxiliary, output })[0]
+  assert.deepEqual(invoke(first, second), [4])
+  assert.deepEqual(output, Uint8Array.of(1, 2, 3, 4))
+  assert.deepEqual(storage, Uint8Array.of(99, 1, 2, 3, 4, 99))
+  assert.deepEqual(invoke(new Uint8Array(0), second), [2])
+  assert.deepEqual(output, Uint8Array.of(3, 4, 0, 0))
+  const whole = new Uint8Array(new Float32Array([-0]).buffer)
+  whole.slice = () => { throw Error('redundant host snapshot') }
+  assert.deepEqual(invoke(whole), [4])
+  assert(Object.is(new Float32Array(output.buffer)[0], -0))
+  assert(Object.is(new Float32Array(whole.buffer)[0], -0))
+})
+
 test('only plain data crosses the interpreter boundary, including Uint8Array subviews', async t => {
   const vm = await createInterpreter(`
     let old, state

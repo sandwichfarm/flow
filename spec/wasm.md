@@ -6,6 +6,8 @@ A FLOW 1.0 compiled guest is one self-contained wasm32 core module. A native hos
 
 Start with the exact bytes selected by host policy. Verify their identity and digest, enforce [isolation and resource limits](./isolation.md) and validate the module before executing any guest code. The optional [signed file convention](./isolation.md) is outside the ABI.
 
+The reference browser host rejects a supplied application pin that differs from the expected digest before taking an artifact snapshot or entering the launch queue. An omitted pin selects verified metering by default. A direct build requires independent authorization for its exact digest. An explicit `metered` or `interpreter` policy still applies with an exact pin. A failed launch MUST NOT retry under a different policy. A historical pin authorizes only the selected historical bytes under current host policy. A changed artifact needs a new admission decision.
+
 Require a valid [WebAssembly binary module](https://webassembly.github.io/spec/core/binary/modules.html) with binary version 1. Reject import and start sections, including an empty import section. There are no host imports, WASI functions or ambient services. Reject components, shared memory, memory64, multiple memories, threads, custom page sizes, tail calls, extended constant expressions, exception handling, GC types, SIMD and relaxed SIMD.
 
 The portable instruction set comprises core scalar integer and floating-point operations, control flow, ordinary calls, indirect calls, globals, reference types, multi-value functions, sign extensions, saturating float-to-integer conversions and bulk memory within the limits below. No reference crosses the ABI. A processor MUST obey the profile's equivalence rules, including rounding and any specified NaN policy. A portable processor cannot depend on a particular engine's choice of NaN payload.
@@ -76,7 +78,9 @@ Only opcodes 1, 3, 5 and 9 enter the module. All structured values use the [FLOW
 
 ### Open · 1
 
-The first call supplies exactly the encoded [Open map](./core.md), without prefix or padding. The result is exactly one encoded Ready map. Check the profile against the static descriptor before calling. Validate selected limits, protocol minor and all profile requirements. If Ready includes a description, its profile, name and role MUST exactly match the descriptor. Do not accept another Open.
+The first call supplies exactly the encoded [Open map](./core.md) for the guest ABI, without prefix or padding. Its fields are `profile`, `minor`, `rate`, `capacity`, `maxBytes` and optional `config`. The result is exactly one encoded Ready map with `profile`, `minor`, `capacity`, `maxBytes` and optional `description`. Check the profile against the static descriptor before calling. Validate selected limits, protocol minor and all profile requirements. If Ready includes a description, its profile, name and role MUST exactly match the descriptor. Do not accept another Open.
+
+The trusted browser worker negotiates the browser carrier independently. Open and Ready use the same ordered channel as controls and Work. Omit `carrier` to retain the packed browser records. An offer of `carrier: 'native'` requires the same selection in the browser Ready and authorizes independent raw spans for Work and Result. For the native carrier the worker limits offered capacity to the smaller of the requested capacity and 51 slots. The packed limit is 256. The worker removes `carrier` before encoding the guest Open. It validates the guest Ready against that reduced ABI offer and adds the browser selection to its own Ready. A guest that adds a browser field to Ready fails validation. There is no processing probe to infer support. The same compiled artifact can serve either carrier without recompilation.
 
 ### Work · 3
 
@@ -90,7 +94,7 @@ The first call supplies exactly the encoded [Open map](./core.md), without prefi
 
 Enforce the [core interval](./core.md). Require `M ≤ 65536` and both `I` and `O` at most negotiated `maxBytes`. Starting at byte 24 write only the encoded profile value, corresponding to the browser Work map's optional `value` field. If absent, `M = 0`. Zero-pad to `P = 24 + align8(M)`. Write exactly `I` bytes at `P`. Require `inputLength = P + I`. A successful call MUST return `O` with only the raw result bytes. There is no result header, metadata or padding.
 
-The [browser Work map](./wire.md) must fit the CBOR limits as a whole. With `value` present, the map adds 19 bytes plus the encoded unsigned `outputBytes` value, four items and one level of nesting. A profile value of at most 65,512 encoded bytes, 16,380 items and depth 23 fits for every legal output length. These are sufficient bounds for portability. The mailbox alone permits the full CBOR limits for the profile value. The reference browser SDK checks the map before dispatching to either an iframe or a Wasm guest.
+The [packed browser Work map](./wire.md) must fit the CBOR limits as a whole. With `value` present, the map adds 19 bytes plus the encoded unsigned `outputBytes` value, four items and one level of nesting. A profile value of at most 65,512 encoded bytes, 16,380 items and depth 23 fits for every legal output length under that encoding. The mailbox alone permits the full CBOR limits for the profile value. The native browser carrier has its own metadata accounting. A host must satisfy both its carrier limits and the guest ABI.
 
 The [same six pixels](./examples.json) as the [browser example](./wire.md) have this complete 30-byte Work input.
 
@@ -100,6 +104,25 @@ The [same six pixels](./examples.json) as the [browser example](./wire.md) have 
 ```
 
 Call `flow_call(3, 30)`. Expect 1,024 bytes. In a separate workload, 4,096 input bytes without profile metadata take 4,120 bytes in the input region.
+
+### Browser worker ownership and timing
+
+The native carrier supplies checked, independent, fixed-size allocations. A profile with two input spans defines their lengths and meaning. The worker writes `input` followed by `auxiliary`, omitting absent spans. Their sum is `I`. Only the profile value and those bytes enter the guest. The worker checks that the entire packet fits, writes the prefix and metadata directly into the verified input region, clears every padding byte and writes each raw span once. It rewrites the header and padding even if the guest modified them on the previous call.
+
+The worker can retain two private canonical encodings. One holds a repeated number of at most nine encoded bytes. Both signs of zero encode as integer zero. The other holds a repeated map of at most 256 encoded bytes and 16 scalar or empty-list fields. It compares all keys and values and keeps no caller arrays or guest views. A miss uses the checked CBOR encoder. A profile that uses a number for ordinary Work must authorize this shape for the selected artifact independently. Controls, variable metadata and cached values all preserve the original ABI. A separate worker and fresh binding have their own cache.
+
+After a successful call and final memory and region checks, require exactly `O` result bytes **before** release. Copy them once to independently owned storage and transfer that storage to the host. A consumed first span of the exact size may serve as the return carrier. It has already crossed into private guest memory and has no remaining reader in the worker. A host that needs the original must retain an independent witness or supply a snapshot. All other results get a fresh exact allocation. The guest sees disjoint input and output and never receives a handle to the carrier.
+
+| Browser route | Explicit raw input moves | Explicit raw output moves |
+| --- | --- | --- |
+| Native, direct or verified metered | One per present span into private memory | One to the carrier |
+| Native, interpreter | One per present span into trusted staging and one combined move into interpreter-managed guest memory | One from guest memory to staging and one to the carrier |
+| Packed, direct or verified metered | One into the Work record, one into the ABI packet and one into private memory | One private-memory slice and one into the Result record |
+| Packed, interpreter | Packed staging plus the interpreter's ingress move | Packed staging plus the interpreter's egress move |
+
+These are successful Work-path copies for nonempty raw data. An exact moved span detaches on successful submission. A borrowed whole span requires a browser snapshot. A borrowed subrange requires copying the authorized bytes into its own allocation. Aliased readers also require independent storage. Count staging before admission, profile-specific transformations, host validation, SDK destination clearing, DSP and browser-internal work separately. Signal still has its own packet, copy and allocation costs.
+
+On native Work the trusted worker reports a finite, nonnegative `elapsedMs` in the browser Result. It measures the synchronous operation from immediately after the supervisor begin notice through private ingress, execution, checks and output acquisition. The interval excludes queueing, browser transport and host validation. A coarse clock may report zero. Packed sessions omit this measurement. Timing stays outside guest-visible values and MUST NOT affect computed results. Both supervisor notices, the independent termination deadline and the worker's own late-return check remain mandatory in the reference implementation.
 
 ### Signal · 5
 

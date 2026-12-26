@@ -66,7 +66,8 @@ test('machine resources, declarations, Markdown and reviewed vectors agree', asy
     assert.ok((await artifact(published)).equals(await readFile(path)), 'Stale published copy of ' + path)
   }
   const api = (await artifact('api/javascript.md')).toString()
-  for (const name of ['mountIframe', 'mountWasm', 'connect', 'parseStrictDocument', 'decodeRecord']) {
+  for (const name of ['mountIframe', 'mountWasm', 'connect', 'parseStrictDocument', 'decodeRecord',
+    'packNative', 'decodeNative', 'processorProgram']) {
     assert.ok(api.includes('function ' + name + '('), name)
   }
   const wasm = await artifact('examples/histogram/flow_histogram.wasm')

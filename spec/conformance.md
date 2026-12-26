@@ -8,6 +8,8 @@ The expected outcomes below are normative for the roles they exercise. Reference
 
 The [complete example](./examples.json) describes one session as both [browser records](./wire.md) and [Wasm calls](./wasm.md). Every hex string represents bytes in transmission order, two digits per byte. Read fixed fields little-endian. Preserve the byte order of the embedded CBOR.
 
+For the [native vectors](../vectors/native.json), add the carrier to Open and Ready. Set every property listed in [the layout](./layout.json), including those whose value is `undefined`. Use the same input and output as the example below. The base charges exclude any declared result reservation or retained evidence. Add each valid metadata case separately to Work and check the extra charge. The fallback hex gives the contents of the independent metadata buffer. For negative cases replace the listed fields on the original Work or Result. Reject every such message before processor invocation or delivery.
+
 1. Open generation 9 with the offer below. Require Ready before processing. The fixture description has profile `flow.histogram/1`, name `Histogram` and role `analysis`.
 2. Issue Work 1 for ticks [4,294,967,298, 4,294,967,304). The six input bytes are `00 01 00 7f ff ff`. The output is 1,024 bytes with nonzero counts only at bins 0, 1, 127 and 255. Their values in that order are 2, 1, 1 and 2.
 3. Send Signal 2 with text `"ping"`. Expect guest Signal 1 with the same text and no data. Then close. Wasm correlates operations by the call stack. The host tracks the same ordinals privately.
@@ -60,6 +62,9 @@ The JSON [setup schema](./metadata.schema.json) and [descriptor schema](./descri
 | C04 | Cancel, inject old-generation traffic and race late Result against retirement | Suppress delivery. Keep credit until actual retirement. A skipped stateful interval requires reset. A seek cannot consume an older result |
 | C05 | Start counter `v = 1`. Each same-tick control `x` sets `v = 2v + x`. Emit one byte, increment and save `v` | Controls 2 then 3 give byte 11 and checkpoint 12. Reversed controls give 12 and 13. Restore 12 into a fresh binding, apply 3 then 2 and expect 56 and 57 |
 | C06 | Fault while a dependent result is staged | Visible terminal failure. Discard staged output, invalidate affected dependencies and leave unrelated instances usable |
+| C07 | Offer native. Omit or change the echo, exceed the native slot ceiling, then repeat with valid packed and native pairs | Reject asymmetric choices before work. Never change carrier on a live binding |
+| C08 | Send the same Work at one below, exactly at and one above byte and slot limits. Retain private evidence through cancellation | No detachment or ordinal advance on refusal. Release all charges exactly once after a matching terminal outcome |
+| C09 | Cancel a staged native answer with Signals. Reject a result after the last Signal fails validation. Revoke during a callback | No effects escape suppressed or invalid work. Do not publish the remaining effects after revocation |
 
 For C05, run the `replay.cases` entries in order, each on a fresh binding with the specified generation. Set Open `config` to `seed` or to the saved checkpoint from the zero-based case named by `restore`. Thus `restore: 0` supplies 12. The reference browser fixture offers `demo.counter/1` with `minor = 2`, `rate = 30`, `capacity = 2` and `maxBytes = 32`. After Ready, send the listed integer Signals in order, then Work at the supplied `start` and `count`.
 
@@ -75,6 +80,13 @@ Exercise deadline expiry with the timer callback delayed until after an answer a
 | F02 | Invalid first message, extra or repeated handoff, child context, replacement, revocation or delayed callback | Only the single registered document can acquire the binding. Close ports, remove the frame and prevent subsequent delivery on failure |
 | F03 | Work requests 4,096 bytes. Compare a 4,128-byte Result with no metadata against one truncated by a byte | Only the exact answer can commit. Charge the full backing allocation |
 | F04 | Forbidden markup, unavailable interpreter, excessive controls, allocation or execution | Refuse or stop within policy. No privileged fallback. Preserve a healthy sibling |
+| F05 | Send whole exclusive, borrowed, aliased and sliced inputs. Hold an old output view and try subsequent writes | Successful move detaches the sender. Borrowers remain usable. No disclosure of neighbouring bytes and no later output writable through an old view |
+| F06 | Change a native property, add an unexpected port, vary raw length or reuse a backing across fields | Reject before commit and close all unexpected capabilities. Preserve the active profile and exact interval checks |
+| F07 | Deliver a native strict display receipt, delay one across a control, suppress one and repeat a positive receipt | Release only a matching live change. Do not overwrite a newer control. Refuse duplicate publication and bound the queue |
+| F08 | Exercise both reviewed dispatch choices, startup failure, delayed teardown and a nested frame | Neither option exposes the private event or authorizes another endpoint. Revoke invalid frames |
+| F09 | For an offered reviewed worker, alter either pin, the program after mount, the registration or the progress response. Reach the launch cap | No unreviewed execution. Snapshot the pair before awaiting. Fail closed without fallback. A stopped processor cannot retain an active grant |
+
+For F03 use the packed representation. For the native equivalent supply the 4,096-byte buffer itself and the matching structured fields. Replay the six-pixel histogram with both representations. Compare every bin and the returned allocation independently. A passing echo does not establish a correct processing path.
 
 ### Compiled guests and interoperability
 

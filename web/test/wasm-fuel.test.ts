@@ -65,6 +65,8 @@ test('Admission, control calls and Work use independent bounded allowances', () 
     header.setUint32(8, count, true)
     processor.call(Op.Work, packet)
     assert.equal(counter.value, allowance - 29n)
+    processor.work({ start: 0, count, outputBytes: 0, carrier: 'native' })
+    assert.equal(counter.value, allowance - 29n)
   }
   for (const op of [Op.Open, Op.Signal, Op.Close] as const) {
     processor.call(op, packet)
@@ -79,6 +81,13 @@ test('Both admission and final region validation spend the same fuel as the encl
   assert.equal(exact.counter.value, 0n)
   const past = instrumented({ callCost: 7_999_981 })
   assert.throws(() => past.processor.call(Op.Open, new Uint8Array()), /exhaustion/)
+  const native = { start: 42, count: 512, outputBytes: 0, carrier: 'native' } as const
+  const full = instrumented({ callCost: 12_287_980 })
+  full.processor.work(native)
+  assert.equal(full.counter.value, 0n)
+  const exhausted = instrumented({ callCost: 12_287_981 })
+  assert.throws(() => exhausted.processor.work(native), /exhaustion/)
+  assert.equal(exhausted.counter.value, -1n)
 })
 
 test('Trap classification follows the private counter and a negative balance never succeeds', () => {

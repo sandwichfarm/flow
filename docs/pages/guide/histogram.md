@@ -24,11 +24,13 @@ This is the editable half of the <a href="/lab/" target="_self" rel="external">l
 
 ![An iframe Work record contains a 32-byte header, 16 bytes of metadata and 4 input bytes. A Wasm Work input contains a 24-byte prefix and the same 4 input bytes.](/diagrams/bytes.svg)
 
-**Iframe.** The Work record carries a 32-byte prefix. The metadata map `{ outputBytes: 1024 }` encodes to 16 bytes, already aligned. Four input bytes follow, for **52 bytes** total. The Result has no metadata and carries 1,024 raw output bytes after its 32-byte prefix, for **1,056 bytes**.
+**Packed browser record.** The Work record carries a 32-byte prefix. The metadata map `{ outputBytes: 1024 }` encodes to 16 bytes, already aligned. Four input bytes follow, for **52 bytes** total. The Result has no metadata and carries 1,024 raw output bytes after its 32-byte prefix, for **1,056 bytes**.
+
+**Native browser message.** Work has a four-byte input and an `outputBytes` field. Result returns a 1,024-byte destination. The [browser contract](../spec/wire.md#native-work-and-result) fixes the fields and the charge against session limits. The browser chooses the physical representation of the surrounding message. These are payload sizes only.
 
 **Wasm.** The module receives a 24-byte Work prefix. It holds the expected output length directly, so the profile can omit metadata. Add four input bytes for **28 bytes** total. The return value `1024` gives the exact output length in the guest's second memory region.
 
-These counts describe the two guest boundaries. The browser host also communicates with the Wasm worker. For a cost comparison, account for that transfer, validation, copies, scheduling and startup.
+The browser host also communicates with the Wasm worker. For a cost comparison, account for that transfer, validation, copies, scheduling and startup.
 
 ## Check another implementation
 

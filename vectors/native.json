@@ -1,0 +1,33 @@
+{
+  "session": { "carrier": "native", "generation": 9, "id": 1, "start": 4294967298, "count": 6 },
+  "inputHex": "0001007fffff",
+  "outputBytes": 1024,
+  "workCharge": 134,
+  "resultCharge": 1152,
+  "validMetadata": [
+    { "name": "zero", "value": 0, "bytes": 9 },
+    { "name": "fraction", "value": 121.5, "bytes": 9 },
+    { "name": "null", "value": null, "bytes": 9 },
+    { "name": "unicode", "value": "a🌊", "bytes": 18 },
+    { "name": "empty-list", "value": { "events": [] }, "bytes": 52 },
+    { "name": "one-change", "value": { "changes": [{ "x": 1 }] }, "bytes": 89 },
+    { "name": "binary-fallback", "value": [[0]], "hex": "818100", "bytes": 3 }
+  ],
+  "rejectWork": [
+    { "name": "unknown-operation", "replace": { "op": 10 } },
+    { "name": "unsolicited-timer", "replace": { "elapsedMs": 0 } },
+    { "name": "unsolicited-receipt", "replace": { "receipt": true } },
+    { "name": "extra-field", "replace": { "mode": "native" } },
+    { "name": "absent-is-distinct", "replace": { "auxiliary": null } },
+    { "name": "nonpositive-ordinal", "replace": { "id": 0 } },
+    { "name": "unsafe-interval", "replace": { "start": 9007199254740986 } },
+    { "name": "oversized-result", "replace": { "outputBytes": 4194305 } }
+  ],
+  "rejectResult": [
+    { "name": "false-receipt", "replace": { "receipt": false } },
+    { "name": "negative-duration", "replace": { "elapsedMs": -1 } },
+    { "name": "empty-batch", "replace": { "signals": [] } },
+    { "name": "work-only-output-length", "replace": { "outputBytes": 1024 } },
+    { "name": "object-instead-of-buffer", "replace": { "data": { "byteLength": 1024 } } }
+  ]
+}

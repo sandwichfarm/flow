@@ -2,7 +2,7 @@ import { globSync } from 'node:fs'
 import { original } from './report.mjs'
 
 const patterns = {
-  web: ['web/src/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}', 'examples/**/*.html'],
+  web: ['web/src/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}', 'examples/**/*.html', 'scripts/generate.mjs'],
   rust: ['crates/*/src/**/*.rs', 'examples/*/src/**/*.rs'],
   wat: ['examples/**/*.wat'],
   site: ['docs/lab/**/*.{js,mjs,ts,vue}', 'docs/.vitepress/theme/**/*.{js,mjs,ts,vue}'],

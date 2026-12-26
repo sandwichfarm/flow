@@ -1,5 +1,5 @@
 import { byteView } from './byte-view.ts'
-import type { MountOptions } from './types.ts'
+import type { Description, MountOptions } from './types.ts'
 
 export function isDigest(value: string): boolean {
   return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
@@ -24,6 +24,15 @@ function requireBytes(bytes: Uint8Array, limit: number): Uint8Array<ArrayBuffer>
 /** Copy the selected byte range once before an asynchronous admission step. */
 export function snapshotBytes(bytes: Uint8Array, maxBytes: number): Uint8Array<ArrayBuffer> {
   return requireBytes(bytes, maxBytes).slice()
+}
+
+/** Build-time inspection only. The bundled verifier checks the module without
+ * executing guest code. The returned metadata confers no launch authority. */
+export async function readWasmDescription(bytes: Uint8Array): Promise<Description> {
+  const source = snapshotBytes(bytes, 4 * 1024 * 1024)
+  const { getInterpreterModule } = await import('./wasm/interpreter.ts')
+  const { validateArtifact } = await import('./wasm/validation.ts')
+  return validateArtifact(await getInterpreterModule(), source, 'direct').description
 }
 
 export async function verifyDigest(bytes: Uint8Array, digest: string): Promise<void> {

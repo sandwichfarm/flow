@@ -4,6 +4,8 @@ A **host** authorizes processors, supplies a timeline and schedules work. A **pr
 
 A **profile** specifies the inputs, permitted state changes, exact output shape and how the host uses them. A **projection** maps these operations to a particular execution environment. FLOW defines neither the application graph nor an application permission system.
 
+The shared contract covers time, order, effects, credit, ownership and failure. Each projection chooses how to implement it. A synchronous call can borrow a verified memory region. An asynchronous endpoint can transfer a backing allocation or take a snapshot. No projection has to serialize an ordinary Work or Result into the format used by another projection.
+
 ## Identity and authority
 
 The host MUST distinguish the logical processor name, the admitted artifact and the live binding. Before execution, verify the artifact's exact bytes, identity, projection and policy, including which profile the host will allow. A description discovered during isolated initialization still requires validation against this decision. A signature, a matching name or a shared digest does not authorize another binding. A publisher MAY describe several equivalent builds. The host MUST authorize each selected build separately.
@@ -41,6 +43,9 @@ The following maps have exactly the listed fields. A question mark indicates an 
 | `maxBytes` | Integer 1 through 4,194,304 bytes per raw data field | Integer 1 through offered limit |
 | `config?` | Profile-defined initial data | Absent |
 | `description?` | Absent | Processor description |
+| `carrier?` | On a browser port, `"native"` requests separate Work and Result buffers | Echo exactly if offered. Otherwise absent |
+
+Select the representation before opening from the capabilities of the admitted binding. On a browser port, omission selects [packed records](./wire.md) for all operations. A native pair keeps those records for setup and controls, and uses the [native carrier](./wire.md#native-work-and-result) for every Work and Result. Never infer support from a payload or retry after a refusal. A bridge can terminate this agreement itself, for example when it invokes a private [Wasm mailbox](./wasm.md). The compiled module sees its own ABI.
 
 A profile ID MUST match the entire ASCII pattern `[a-z][a-z0-9._-]*/[1-9][0-9]*` and fit in 128 bytes. The suffix names a profile version. Compare the entire identifier exactly. For example, `flow.histogram/1` and `flow.histogram/2` require separate agreements.
 
@@ -68,17 +73,21 @@ A stateful processor MUST observe preceding inputs in order. Hosts MUST preserve
 
 1. **Check.** Validate the active state, interval, profile input, optional metadata, raw input length and exact required output length. Both lengths MUST be integers from zero through negotiated `maxBytes`. A zero-byte result is possible even though the tick count is positive.
 2. **Reserve.** Before handing work to the guest, reserve one slot, its identifiers, all byte charges and a finite deadline. When a slot or byte reservation is unavailable, report backpressure without consuming an ordinal or queueing unbounded data.
-3. **Dispatch.** Snapshot the command or lend immutable input for a bounded lifetime. The trusted binding MUST prevent reentrant processor calls. Changes made by a caller after dispatch cannot alter the accepted command.
+3. **Dispatch.** Transfer exclusive input, snapshot borrowed data synchronously or lend immutable storage for a bounded synchronous lifetime. The trusted binding MUST prevent reentrant processor calls. Changes made by a caller after dispatch cannot alter the accepted command.
 4. **Receive.** Validate the representation, binding, generation, direction, state, pending ordinal, exact interval, length, profile shape, budgets and deadline before exposing data. A successful answer supplies exactly the reserved number of bytes and any permitted result metadata.
-5. **Commit.** Resolve the request once. Update the ledger before notifying the application. The application can cancel work or revoke the binding. Recheck liveness before delivering another staged answer or scheduling more work.
+5. **Commit.** Resolve the request once, in the order required by the profile. For transactional delivery validate the complete result and all associated effects before releasing any of them. Update the ledger before notifying the application. Recheck liveness after every callback, including before publishing another effect, releasing a presentation receipt or scheduling further work.
 
 A slot can return when execution has ended and ownership is accounted for. A result held for ordered delivery still consumes byte credit. The host MAY hold its slot too. Count backing allocations, padding, staging, copies, metadata, runtime memory and presentation queues. A small view can retain a much larger buffer. A transferred allocation has one owner. A sender MUST NOT read or recycle it until it owns it again. A loan expires when the agreed call ends. Fan-out requires isolated snapshots or provably safe immutable reads.
 
+An ownership grant covers one binding, generation, interval and role. A view that spans a full allocation does not establish exclusivity. The sender MUST account for every later reader, concurrent alias, retry, retained validation input and result lifetime. It MUST NOT expose unrelated bytes, an allocator slab or a processor heap. Recycling requires returned ownership, revocation of previous access and initialization before disclosure. Clearing a still-accessible allocation cannot revoke previous access.
+
+When a profile permits several inputs, authorize each independently. On the browser carrier, the combined input length and the promised output length each MUST fit `maxBytes`. Reserve the exact output length and retained private evidence in addition to the request. Keep separate bounded allowances for replies and effects. Refusal MUST leave all source buffers attached and the next ordinal unchanged. The [browser limits](./wire.md#browser-credit) specify the reference accounting.
+
 ## Cancel, retire and reset
 
-Accept cancellation only for an unresolved, uncancelled request. Once the host accepts an answer, cancellation is too late, even if the answer is staged for ordered delivery. A host that needs to suppress already staged output can revoke the whole binding.
+Accept cancellation only for an unresolved, uncancelled request. In a transactional session an answer waiting behind an earlier request can still be suppressed. Commit ends that opportunity. Legacy packed sessions fix eligibility on acceptance of the reply, including a reply held for ordering. Revoke the binding to suppress already accepted packed work.
 
-Accepted cancellation immediately prevents delivery. Keep a running executor's credit reserved. The host MAY send Cancel for that work. A guest that skips it returns Retired. A guest that executed it returns the ordinary matching Result, including when Cancel arrives too late. In the latter case the host validates and discards the result. A guest MUST NOT issue both terminal replies. Retired is legal only for cancelled work.
+Accepted cancellation immediately prevents delivery. Keep a running executor's credit reserved. The host MAY send Cancel for that work. A guest that skips it returns Retired. A guest that executed it returns the ordinary matching Result, including when Cancel arrives too late. In the latter case the host validates and discards the result and all its effects. A guest MUST NOT issue both terminal replies. Guest-to-host Retired is legal only for cancelled work. The native browser binding also defines a conditional host-to-guest [presentation receipt](./wire.md#presentation-receipt).
 
 | Event in an independent session | Host action | Free slots |
 | --- | --- | ---: |

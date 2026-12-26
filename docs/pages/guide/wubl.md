@@ -2,6 +2,12 @@
 
 Wubl uses the `wubl.audio/1` profile to connect instruments, effects and a mixer on one sample clock. An instrument turns events into stereo samples. An effect takes a previous output and transforms the same interval.
 
+## Open a mixed project
+
+[Download the Acid and vocoder project](https://github.com/sandwichfarm/wubl/blob/feat/standalone-flow/docs/performance/flow/acid-vocoder.wubl.json) using **Download raw file**. In [the matching Wubl build](https://github.com/sandwichfarm/wubl/blob/feat/standalone-flow/docs/performance/flow/interop.md#open-the-example-project), choose **FILE → Import → Song file**. The project pins its three built-in processors and needs no external samples.
+
+Compiled Acid feeds the HTML Saturate effect. A vocoder on the next track listens to the result. Right-click Saturate in the chain, choose **Engine → WASM**, then undo. Both versions should preserve the automation and render the same audio.
+
 ## Start a device
 
 A FLOW offer supplies the versioned profile, rate and capacity. The audio profile uses an integer sample rate from 8,000 to 768,000 Hz. A full description carries Wubl's `hello`, including the role and controls. A guest with only a compact description sends the matching introduction once as a signal instead.
@@ -20,16 +26,18 @@ Each stage shares the lead available to the graph. The mixer consumes validated 
 
 | Source → effect | What the host must preserve |
 | --- | --- |
-| Iframe → iframe | One private channel per instance. Maintain ownership when forwarding a result. |
+| Iframe → iframe | Use one private channel per instance. After validation, transfer to the last reader. |
 | Iframe → Wasm | Check the record, then copy only the authorized samples into the effect's input region. |
-| Wasm → iframe | Snapshot the module output before another call can overwrite it. Send a host-owned copy. |
+| Wasm → iframe | Copy the private result into an owned carrier before another call can overwrite it. Transfer that carrier onward. |
 | Wasm → Wasm | Check both memory regions independently. Never pass a source pointer to the effect. |
 
-For a shared send, keep independent safe views or copies. Reserve the full backing allocations. An early answer from one branch cannot advance the mixer on its own.
+For a shared send, keep independent safe views or copies. Reserve the full backing allocations. A sidechain, recovery path or later mixer read can outlive the main input. A complete array view alone establishes no authority to detach it. An early answer from one branch cannot advance the mixer on its own.
 
-## Pack the audio
+## Send audio
 
-One tick is a stereo sample frame. Ordinary blocks contain 1 through 8,192 frames. A plane stores little-endian Float32 pairs, left then right. Frame `i` starts at byte `8 * i`. A 512-frame output must contain exactly 4,096 bytes. Require finite values with absolute magnitude at most 4.
+One tick is a stereo sample frame. Ordinary blocks contain 1 through 8,192 frames. A plane stores little-endian Float32 pairs, left then right. Frame `i` starts at byte `8 * i`. A 512-frame output must contain exactly 4,096 bytes. Every sample must be finite.
+
+A main input can contain summed peaks above ±4. Sample uploads, sidechains and newly generated output are bounded to ±4. An effect may bypass an input sample unchanged at the same frame and channel. When the main exceeds the bound, the host keeps a private snapshot for that request until retirement. A returned magnitude above 4 needs an exact match against the original sample. Without a snapshot it fails.
 
 | Field | Audio meaning |
 | --- | --- |
@@ -37,10 +45,15 @@ One tick is a stereo sample frame. Ordinary blocks contain 1 through 8,192 frame
 | `meta.events` | Ordered events with absolute frame times |
 | `meta.bpm`, `meta.playing` | Positive tempo and transport state |
 | `meta.hasInput`, `meta.hasSidechain` | Include a flag with value `true` only for a present plane |
-| `input` | Stereo effect input, then stereo sidechain, skipping absent planes |
+| `input` | First present plane, main before sidechain |
+| `auxiliary` | Second plane when the native port carries both |
 | `outputBytes` | Exactly `count * 8` |
 
 An instrument has no effect input. A device must declare sidechain support to receive that plane. Wubl can substitute silence for malformed optional sidechain values. A declared plane with missing or extra bytes is a framing error.
+
+The table describes the full metadata form. A current reviewed pair can encode the tempo alone for a playing 512-frame interval with no events, sidechain or extra flags. The negotiated profile reconstructs the omitted constants. Authored documents still receive the full map. Strict scripts, packed peers and compiled guests see contiguous main and sidechain bytes when both are present. A processor never receives another guest's private memory.
+
+The browser session validates and commits reports with their matching audio. A rejected or cancelled block cannot publish its reports. An interpreted document can also stage a display change until the host accepts the current job.
 
 ## Keep state and UI separate
 

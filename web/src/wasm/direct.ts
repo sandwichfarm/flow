@@ -1,6 +1,8 @@
 import { MAX_METADATA_BYTES } from '../cbor.ts'
 import { GuestFault } from '../executor.ts'
-import { checkLength, MAILBOX_LIMIT, type Processor } from './mailbox.ts'
+import { Op } from '../types.ts'
+import { checkLength, MAILBOX_LIMIT, type CompiledProcessor, type Opcode } from './mailbox.ts'
+import { readWorkOutput, WORK_PREFIX, WorkMailbox } from './work.ts'
 
 interface Guest {
   memory: WebAssembly.Memory
@@ -19,7 +21,7 @@ function region(bits: bigint, size: number) {
 }
 
 /** One validated application pin or a private execution copy with verified fuel guards. */
-export function directProcessor(instance: WebAssembly.Instance, memoryBytes: number): Processor {
+export function directProcessor(instance: WebAssembly.Instance, memoryBytes: number): CompiledProcessor {
   const guest = instance.exports as WebAssembly.Exports & Guest
   const buffer = guest.memory.buffer
   function assertMemory() {
@@ -31,37 +33,49 @@ export function directProcessor(instance: WebAssembly.Instance, memoryBytes: num
   function readRegion(kind: number) {
     const bits = guest.flow_region(kind)
     assertMemory()
-    return region(bits, memoryBytes)
+    return bits
   }
 
   assertMemory()
   const version = guest.flow_version()
   assertMemory()
   if (version !== 65536) throw new GuestFault('version-mismatch')
-  const input = readRegion(0)
-  const output = readRegion(1)
+  const input = region(readRegion(0), memoryBytes)
+  const output = region(readRegion(1), memoryBytes)
   if (input.offset < output.offset + output.length && output.offset < input.offset + input.length) {
     throw new GuestFault('overlapping-regions')
   }
 
   function checkRegions() {
-    if (readRegion(0).bits !== input.bits || readRegion(1).bits !== output.bits) {
+    // Both 64-bit words must match the original bounded, disjoint ranges.
+    if (readRegion(0) !== input.bits || readRegion(1) !== output.bits) {
       throw new GuestFault('region-changed')
     }
   }
 
+  function invoke(op: Opcode, size: number) {
+    const length = guest.flow_call(op, size)
+    assertMemory()
+    checkLength(length, output.length)
+    checkRegions()
+    return new Uint8Array(buffer, output.offset, length)
+  }
+
   checkRegions()
+  const target = new Uint8Array(buffer, input.offset, input.length)
+  const mailbox = new WorkMailbox()
   return {
-    maxBytes: Math.max(0, Math.min(input.length - 24, output.length - 8) - MAX_METADATA_BYTES),
+    maxBytes: Math.max(0, Math.min(input.length - WORK_PREFIX, output.length - 8) - MAX_METADATA_BYTES),
     call(op, bytes) {
       checkRegions()
       if (bytes.byteLength > input.length) throw new GuestFault('insufficient-space')
-      new Uint8Array(buffer, input.offset, bytes.byteLength).set(bytes)
-      const length = guest.flow_call(op, bytes.byteLength)
-      assertMemory()
-      checkLength(length, output.length)
+      target.set(bytes)
+      return invoke(op, bytes.byteLength).slice()
+    },
+    work(request) {
       checkRegions()
-      return new Uint8Array(buffer, output.offset, length).slice()
+      const size = mailbox.write(target, request)
+      return readWorkOutput(request, invoke(Op.Work, size))
     },
   }
 }

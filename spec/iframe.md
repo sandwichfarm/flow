@@ -43,8 +43,8 @@ Call `window.flow.define(description, callbacks)` exactly once at initialization
 
 | Callback | Contract |
 | --- | --- |
-| `open(offer)` | Optional. Initialize private state from the entire Open map. Profile configuration is `offer.config`. Throw to refuse. The binding selects minor 0 and echoes capacity and maxBytes, adding the description to Ready. |
-| `process(block)` | Required. Read `start`, `count`, `input` and optional `meta`. Fill `output`. A normal return commits the whole output and optionally a profile metadata value. Returning `undefined` omits metadata. |
+| `open(offer)` | Optional. Initialize private state from the selected profile, clock, limits and `offer.config`. Throw to refuse. The trusted binding selects minor 0, limits capacity and returns Ready with the description. Strict authors see no transport selector. |
+| `process(block)` | Required. Read `start`, `count`, `input` and optional `meta`. Fill `output`. Normal return offers the entire output for validation and can supply a profile value. Returning `undefined` omits metadata. |
 | `signal(meta, data)` | Optional. Handle a host Signal at its ordered position. The second argument is an optional byte view. |
 | `control(event)` | Optional in strict documents. Receive only validated data about a declared control. |
 | `close()` | Optional cleanup. Execution is never guaranteed. The binding can revoke first. |
@@ -55,9 +55,11 @@ Strict source runs as a strict-mode JavaScript script. Use ordinary control flow
 
 The block input and output are private `Uint8Array` views. Missing input is a zero-length view. Input is logically immutable. Output starts zeroed and has exactly the requested byte length. Use each view's offset and length. Views are borrowed for this call alone. A guest retaining data MUST copy it into its own budget. The binding MUST isolate the committed output before reuse.
 
+A reviewed adapter may receive a separate `auxiliary` span on the native carrier. In the strict one-document interface the binding presents a single contiguous input in primary then auxiliary order. With only one span it exposes exactly those bytes. The interpreter copies only the authorized range into its private memory. Neither the carrier nor a presentation acknowledgement changes the author's required code.
+
 `window.flow.signal(meta, data?)` queues a profile value and optional `Uint8Array`. A true return means local acceptance. It does not confirm delivery. False means no admission. The function returns false until the binding has both registration and Open, and again after withdrawal.
 
-Inside `open`, an accepted emission returns true and stays queued. The binding holds emissions during each callback and discards them on failure. On success it sends them in order, after Ready for `open` and before Result for `process`. The host MUST validate Ready before processing the queued Signals. A rejected or malformed emission can fault the session. A Signal grants no access to any service.
+Inside `open`, an accepted emission returns true and stays queued. The binding holds emissions during each callback and discards them on failure. On success it sends them in order, after Ready for `open`. The host MUST validate Ready before processing these Signals. For native Work, attach synchronous emissions to the [Result](./wire.md#effects-and-timing) and publish them only after the whole result passes admission. Packed peers retain the historical behavior of sending Signals before Result. A rejected or malformed emission can fault the session. A Signal grants no access to any service.
 
 ## Strict document grammar
 
@@ -148,13 +150,23 @@ During an active callback the strict interface adds two methods.
 
 Validate all targets, values and counts before rendering. Keep at most one paint packet in flight plus the newest pending update per target. The [isolation budget](./isolation.md) also bounds aggregate data, events and callback execution.
 
+During native Work, hold a nonempty strict display batch until its [presentation receipt](./wire.md#presentation-receipt). Assign each callback a local order so an older delayed change cannot overwrite a newer committed value for the same target. Other targets can still advance. Cancellation drops only the held change. Earlier committed paints and private computation are outside this rollback. Check the original batch before coalescing. Charge both pending and staged values until they leave the queue. No display batch means no receipt.
+
 ## Bind one document
 
 1. **Authorize.** Select the projection from trusted application policy or the [signed hosting convention](./isolation.md). Verify the original bytes before transforming anything. Require the embedding document to enforce `frame-src 'none'` before frame creation. The reference loader checks for an explicit CSP meta element in the embedding head, even with an HTTP policy.
 2. **Construct.** Create a fresh opaque `srcdoc` iframe with `sandbox="allow-scripts"`, no extra permissions and no referrer. Explicitly deny camera, microphone, accelerometer, gyroscope, magnetometer and fullscreen where supported. Install the [guest policy](./isolation.md) first in its head. For strict documents, encode only the validated model as inert data in a trusted bootstrap. The browser MUST NOT parse guest source as markup or run it as a page script.
 3. **Hand off.** Before authored code can access any transport, the trusted bootstrap creates a fresh `MessageChannel` and protects its guest endpoint. It sends exactly one outward window message using `window.parent.postMessage({type: 'napplet.hello'}, '*', [hostPort])`. The historical handoff name is shared with the hosting proposal. It selects no protocol.
 4. **Authenticate.** Ignore unknown sources. Require a browser-issued message from the registered frame's exact `contentWindow`, exactly the single data property shown, and one fresh unbound port. The opaque origin string alone cannot identify the frame. Wait for both the first load and the valid handoff in either order. Reject a bad first message immediately, close all attached ports and remove the frame.
-5. **Operate.** Deliver all further application traffic only as [binary records](./wire.md) on the bound port. Never send a port inward from the parent, expose one through the facade or accept an additional delegated capability. Internal trusted renderer and supervisor messages stay private.
+5. **Operate.** Deliver all further application traffic only on the bound port, with the [negotiated representation](./wire.md). Preserve one order for controls and Work. Never send a port inward from the parent, expose one through the facade or accept an additional delegated capability. Internal trusted renderer and supervisor messages stay private.
 6. **Revoke.** A repeated handoff, other window traffic from the frame, another load, a child context, detached or replaced frame, changed launch attributes, port failure, timeout or policy withdrawal ends the binding. Close all owned ports, retire the worker, revoke the session and remove the frame. Never recycle it.
 
 The host MAY offer a distinct [reviewed application path](./isolation.md) for immutable first-party pages that supply their own DOM. That path shares the private binding, Open, Work, Signal and close rules. Its DOM behavior is outside the strict authoring grammar.
+
+### Reviewed execution choices
+
+The host selects dispatch before processing any admitted code. The ordinary reviewed page uses a separate task for dispatch so the private message event has unwound. A microtask does not establish that condition. Same-task dispatch requires a separately approved page and an installed guard that makes the current private event inaccessible, including through inherited accessors. Install and verify the guard before evaluating the page. Refuse on failure. Capture the required browser primitives before calling reviewed code. Preserve the frame checks on each delivery, including a delegated host endpoint.
+
+An application MAY pair a reviewed document with a separate reviewed JavaScript processor under an opaque frame supervisor. Both digests and their pairing require independent application authorization. In this placement the supervisor never evaluates the original page. It starts exactly one private worker from the fixed program and bootstrap. Controls and presentation must have an independently qualified implementation. A signed document, a user edit or a field in a request cannot select this placement.
+
+Keep the supervisor sterile and enforce the [dedicated policy](./isolation.md#reviewed-processor-worker). Close the worker-construction capability immediately. Wait for successful registration from the chosen worker, tighten policy and allow a single outward handoff. No work or result passes through the supervisor after handoff. Keep enforcing progress, revocation and the host's session deadlines. Failures never select another placement.

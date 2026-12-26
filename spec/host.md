@@ -11,9 +11,9 @@ Keep the original bytes, their trusted digest, the chosen projection, profile, a
 | Artifact | One verified document | One verified module |
 | First check | Inert grammar and embedding policy | Module structure and descriptor |
 | Instance | Fresh frame and private channel | Fresh store and private memory |
-| Command | One transferred record | One serialized call |
+| Command | One message in the negotiated representation | One private call |
 | Correlation | Bound port, generation, ordinal and interval | Private host ledger and the outstanding call |
-| Result ownership | Received record or a copy | Consume or copy before guest re-entry |
+| Result ownership | Received destination or a view of the packed record | Consume or copy before guest re-entry |
 | Forced stop | Revoke, close endpoint, stop worker and remove frame | Revoke and terminate the worker or supervised store |
 
 Keep a separate record of each live binding. Track phase, generation, offer, selected limits, command ordinals, pending work, retained outputs, control budgets and earliest deadline. A scheduler for several processors also needs a global ledger. Limit startup concurrency, idle lifetime and retained bytes across sessions. A closing instance can still occupy resources.
@@ -24,7 +24,8 @@ The reference browser SDK selects a Wasm policy once per mount. Other hosts can 
 
 | `mountWasm` options | Reference browser behavior |
 | --- | --- |
-| Omit `execution`, no matching application pin | Default to [verified instrumentation](./wasm.md#verified-instrumentation) in the browser engine |
+| Omit `execution` and `applicationPin` | Default to [verified instrumentation](./wasm.md#verified-instrumentation) in the browser engine |
+| Supply an incorrect `applicationPin` under any policy | Refuse before launch |
 | Omit `execution`, exact independent application pin for a reviewed build | Run the verified build directly |
 | `execution: 'interpreter'` | Use the reference interpreter, even with a matching pin |
 | `execution: 'metered'` | Require verified instrumentation, even with a matching pin |
@@ -32,7 +33,13 @@ The reference browser SDK selects a Wasm policy once per mount. Other hosts can 
 
 Every launch still requires the expected `digest` and matching original bytes. A refusal is terminal. Never retry under another policy.
 
+On the iframe projection an absent application pin selects strict interpretation. An explicit mismatch fails. A reviewed page has no automatic permission to use a processor worker or same-task dispatch. Check those capabilities separately.
+
 ## 2. Open and run a block
+
+The example uses the packed compatibility binding. To select separate buffers on a capable browser pair, include `carrier: 'native'` in the offer. Require the exact echo and use its selected capacity. Supply `moveInput: true` only for an exclusive whole buffer with no outstanding reader. On successful dispatch its views detach. A refused reservation leaves them intact. Store a profile witness in the private `context` token and declare its retained byte count. The token can return on completion or retirement and never reaches the guest.
+
+Provide a synchronous `validateResult` callback for whole-result checks before publication. Include staged Signals in those checks. It must return true without exposing the data. A failure closes the binding. Keep later callbacks free of effects after revocation. Any attributes of a previously validated value cease to be reliable after mutation, transfer or a change of binding.
 
 Use the [Open and Ready rules](./core.md) for either projection. The example below is an application-side browser client for the reference SDK. It accepts a trusted launch function and the SDK's `connect` function. Both inputs stay in the host. It checks the histogram role, negotiated limit, result length, lack of metadata and total count. An application that needs independently verified bins must also check them against the pixels.
 

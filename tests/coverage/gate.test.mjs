@@ -87,12 +87,41 @@ test('entry point hits count only in their intended execution context', () => {
   const missing = path => webFile({ path, hits, lines: [1, 2, 3] }).missed
   assert.deepEqual(missing('web/src/wasm/worker.ts'), [2, 3])
   assert.deepEqual(missing('web/src/strict/worker.ts'), [2, 3])
+  assert.deepEqual(missing('web/src/processor-worker.ts'), [2, 3])
   assert.deepEqual(missing('web/src/bootstrap.ts'), [1, 3])
   assert.deepEqual(missing('web/src/strict-bootstrap.ts'), [1, 3])
+  assert.deepEqual(missing('web/src/processor-bootstrap.ts'), [1, 3])
   assert.deepEqual(missing('examples/gain/index.html'), [1, 2])
   assert.deepEqual(missing('web/src/host.ts'), [])
   hits.delete('worker')
   assert.deepEqual(missing('web/src/wasm/worker.ts'), [1, 2, 3])
+  assert.deepEqual(missing('web/src/processor-worker.ts'), [1, 2, 3])
+  hits.delete('iframe')
+  assert.deepEqual(missing('web/src/processor-bootstrap.ts'), [1, 2, 3])
+})
+
+test('the asset generator executes through the same inventory and counters as the generated realms', async t => {
+  const { sources } = await import('../../scripts/coverage/inventory.mjs')
+  const { cpSync, mkdirSync, readFileSync, readdirSync } = await import('node:fs')
+  const path = 'scripts/generate.mjs'
+  assert(sources('web').includes(path))
+  const dir = mkdtempSync(join(tmpdir(), 'flow-generator-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const cwd = join(dir, 'project')
+  const token = randomUUID()
+  mkdirSync(join(dir, 'profiles'))
+  mkdirSync(join(dir, 'node/scripts'), { recursive: true })
+  cpSync('scripts/coverage', join(cwd, 'scripts/coverage'), { recursive: true })
+  const text = 'export const value = 42\n'
+  writeFileSync(join(cwd, path), text)
+  const source = moduleSource(instrument(path, text), { node: true, token, id: 12 })
+  writeFileSync(join(dir, 'node', path), source)
+  execFileSync(process.execPath, ['--import', './scripts/coverage/node-hook.mjs', path], {
+    cwd, env: { ...process.env, FLOW_COVERAGE: dir, FLOW_COVERAGE_TOKEN: token },
+  })
+  const hits = readdirSync(join(dir, 'profiles')).flatMap(file =>
+    JSON.parse(readFileSync(join(dir, 'profiles', file), 'utf8')))
+  assert.deepEqual(hits, ['node|12|1'])
 })
 
 test('LLVM unions preserve zeroes, discard explicit tests and detect unmapped functions', () => {

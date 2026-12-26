@@ -4,6 +4,8 @@ A host asks a local processor for a bounded interval of work. The processor retu
 
 FLOW is a draft processing protocol with two executable projections. **Iframe** processors are single HTML files with a restricted `window.flow` API. **WebAssembly** processors are self-contained binaries with private memory and two reusable buffers. The same application can host both. FLOW has no dependency on a relay, signer, application server or a particular editor.
 
+The host and processor agree on intervals, limits and result ownership once per session. A [browser binding](spec/wire.md#native-work-and-result) can transfer a whole input to its last reader, keeping control messages separate from the processing buffers. A [compiled guest](spec/wasm.md) works through its own checked memory regions. Both follow the same ordering, cancellation and validation rules.
+
 ## Start with one file
 
 [Run the processor lab](https://flow.wubl.one/lab/) in a browser, or [download the offline lab](https://flow.wubl.one/flow-lab.html). Both include editable HTML examples and a compiled guest.
@@ -28,7 +30,7 @@ Open the lab in the preview to run an editable document and compare both project
 
 ### Use the host in another application
 
-After `pnpm build`, run `pnpm pack:browser`. This creates `dist/flow-browser.tgz` with the ES modules, declarations, license and notices. The command installs the archive in an empty project offline, type-checks all ten entry points and sends a binary record through the installed codec. The same archive ships in the `flow-browser` CI artifact.
+After `pnpm build`, run `pnpm pack:browser`. This creates `dist/flow-browser.tgz` with the ES modules, declarations, license and notices. The command installs the archive in an empty project offline, type-checks every entry point and sends a binary record through the installed codec. The same archive ships in the `flow-browser` CI artifact.
 
 ```sh
 npm install --offline --ignore-scripts /path/to/flow-browser.tgz
@@ -59,7 +61,7 @@ rustup toolchain install nightly-2026-12-18 --profile minimal --component llvm-t
 pnpm coverage --with-site
 ```
 
-The line check also needs Clang with a Wasm backend. Use LLVM on macOS. Run the tests after building the repository. Each test opens only local fixtures. The [coverage records](evidence/0d125fb/README.md) include source hashes, per-file totals and separate macOS and Linux results for the revision pinned in Wubl.
+The line check also needs Clang with a Wasm backend. Use LLVM on macOS. Run the tests after building the repository. Each test opens only local fixtures. The [coverage records](evidence/7187499/README.md) include source hashes, per-file totals and separate macOS and Linux results for the revision pinned in Wubl.
 
 ## Trust boundary
 

@@ -1,39 +1,50 @@
-import { bindPort, nextOrdinal, rememberWork, SignalBudget } from './channel.ts'
+import { size } from './byte-view.ts'
+import { bindPort, nextOrdinal, SignalBudget } from './channel.ts'
+import { packNative } from './native.ts'
 import { checkedData, readOffer, readReady } from './negotiation.ts'
+import { Reservations, SIGNAL_BATCH, SIGNAL_COUNT, type Reservation } from './reservations.ts'
 import { Op, type ConnectOptions, type FlowRecord, type FlowSession, type Result, type Work } from './types.ts'
 import { decodeRecord, encodeRecord, MAX_DATA_BYTES } from './wire.ts'
 
-const MAX_IN_FLIGHT = 16 * 1024 * 1024
-const SIGNAL_BATCH = 256 * 1024
+const CONTROL_COUNT = 256
+const CONTROL_BYTES = 4 * SIGNAL_BATCH
 
-interface Reservation {
-  id: number
-  start: number
-  count: number
-  outputBytes: number
-  charge: number
-  deadline: number
-  cancelled: boolean
-  result?: Result
+interface HeldSignal {
+  after: number
+  size: number
+  meta: unknown
+  data?: Uint8Array
+}
+
+/** Reject deferred decisions before an adapter publishes any dependent effects. */
+export function requireSynchronous(value: unknown) {
+  if (value !== null && (typeof value === 'object' || typeof value === 'function') &&
+      'then' in value && typeof value.then === 'function') {
+    void Promise.resolve(value).catch(() => {
+      // The endpoint has already rejected the callback and revoked the delivery.
+    })
+    throw new TypeError('Asynchronous FLOW decision')
+  }
 }
 
 class Session implements FlowSession {
   #options: ConnectOptions
   #port: ReturnType<typeof bindPort>
   #phase: 'opening' | 'ready' | 'draining' | 'closed' = 'opening'
-  #capacity = 0
   #maxBytes = 0
   #sent = 0
   #received = 0
+  #receiving = false
   #timeout: number
   #startup: number
   #timer?: ReturnType<typeof setTimeout>
-  #pending = new Map<number, Reservation>()
-  #completed = new Set<number>()
-  #used = 0
-  #incoming = new SignalBudget(256, 4 * SIGNAL_BATCH)
-  #outgoing = new SignalBudget(256, MAX_DATA_BYTES + SIGNAL_BATCH)
+  #pending = new Reservations()
+  #incoming = new SignalBudget(CONTROL_COUNT, CONTROL_BYTES)
+  #outgoing = new SignalBudget(CONTROL_COUNT, MAX_DATA_BYTES + SIGNAL_BATCH)
   #transfer = 0
+  #barrier = 0
+  #held?: HeldSignal[]
+  #heldBytes = 0
 
   constructor(port: MessagePort, options: ConnectOptions) {
     const { generation, timeoutMs = 8000, offer } = options
@@ -44,6 +55,7 @@ class Session implements FlowSession {
     this.#options = {
       generation, offer: readOffer(decodeRecord(open).meta), stateful: options.stateful,
       onReady: options.onReady.bind(options),
+      validateResult: options.validateResult?.bind(options),
       onResult: options.onResult.bind(options),
       onRetired: options.onRetired?.bind(options),
       onSignal: options.onSignal.bind(options),
@@ -57,14 +69,11 @@ class Session implements FlowSession {
   }
 
   get available() {
-    return this.#phase === 'ready' ? this.#capacity - this.#pending.size : 0
+    return this.#phase === 'ready' ? this.#pending.available : 0
   }
 
   #deadline(): number | undefined {
-    if (this.#phase === 'opening') return this.#startup
-    for (const job of this.#pending.values()) {
-      if (!job.result) return job.deadline
-    }
+    return this.#phase === 'opening' ? this.#startup : this.#pending.deadline()
   }
 
   // One alarm covers all work. Equal timeouts put the earliest deadline first.
@@ -92,21 +101,44 @@ class Session implements FlowSession {
     if (!this.available || !this.#healthy()) return
     const id = nextOrdinal(this.#sent, this.close)
     if (!id) return
-    const { start, count, outputBytes, meta, input } = request
-    if (!Number.isSafeInteger(start) || !Number.isInteger(outputBytes) || outputBytes > this.#maxBytes) {
+    const { generation, offer: { carrier } } = this.#options
+    const { start, count, outputBytes, meta, input, auxiliary, retainedBytes = 0, context } = request
+    const { moveInput = false, moveAuxiliary = false, carrier: required } = request
+    const raw = (input === undefined ? 0 : size(input)) + (auxiliary === undefined ? 0 : size(auxiliary))
+    if (!Number.isSafeInteger(start) || !Number.isInteger(outputBytes) || outputBytes < 0 ||
+        outputBytes > this.#maxBytes || raw > this.#maxBytes ||
+        !Number.isSafeInteger(retainedBytes) || retainedBytes < 0) {
       throw new RangeError('Invalid FLOW work bounds')
     }
-    const data = checkedData(input, this.#maxBytes)
-    const value = meta === undefined ? { outputBytes } : { outputBytes, value: meta }
-    const buffer = encodeRecord({ op: Op.Work, generation: this.#options.generation, id, start, count, meta: value, data })
-    const charge = buffer.byteLength + outputBytes
-    if (!this.#canCommit(id) || this.#used + charge > MAX_IN_FLIGHT) return
-    const deadline = performance.now() + this.#timeout
-    this.#pending.set(id, { id, start, count, outputBytes, charge, deadline, cancelled: false })
-    this.#used += charge
+    if ((required !== undefined && required !== carrier) ||
+        (!carrier && (auxiliary !== undefined || moveInput !== false || moveAuxiliary !== false))) {
+      throw new RangeError('FLOW work carrier not negotiated')
+    }
+    const reserve = outputBytes + retainedBytes
+    const overhead = this.#pending.remaining - raw - reserve - (carrier ? 128 : 32)
+    if (overhead < 0) return
+    let packet
+    if (carrier) {
+      packet = packNative({
+        op: Op.Work, carrier, generation, id, start, count, outputBytes, data: input, auxiliary, meta,
+      }, moveInput, moveAuxiliary, overhead)
+      if (!packet) return
+    } else {
+      const value = meta === undefined ? { outputBytes } : { outputBytes, value: meta }
+      packet = encodeRecord({ op: Op.Work, generation, id, start, count, meta: value, data: input })
+    }
+    if (!this.#canCommit(id)) return
+    const job = this.#pending.take(packet.byteLength + reserve)
+    if (!job) return
+    job.id = id
+    job.start = start
+    job.count = count
+    job.outputBytes = outputBytes
+    job.context = context
+    job.deadline = performance.now() + this.#timeout
     this.#sent = id
     if (this.#timer === undefined) this.#watch()
-    return this.#port.send(buffer) ? id : undefined
+    return this.#port.send(packet) ? id : undefined
   }
 
   signal = (meta: unknown, data?: Uint8Array): boolean => {
@@ -123,22 +155,30 @@ class Session implements FlowSession {
 
   cancel = (id: number): boolean => {
     const job = this.#pending.get(id)
-    if (!job || job.cancelled || job.result || !this.#healthy()) return false
+    if (!job || job.cancelled || !this.#healthy()) return false
+    if (job.result && !this.#options.offer.carrier) return false
     job.cancelled = true
+    if (job.result && !job.receipt) return true
     return this.#port.send(encodeRecord({ op: Op.Cancel, generation: this.#options.generation, id }))
   }
 
   #receive = (record: FlowRecord, size: number) => {
-    if (record.generation !== this.#options.generation || !this.#healthy()) return
-    if (record.op === Op.Fault) {
-      if (record.id && !this.#pending.has(record.id)) return this.close('invalid-fault')
-      return this.close('fault-' + String(record.meta))
+    if (!this.#healthy() || record.generation !== this.#options.generation) return
+    if (this.#receiving) return this.close('reentrant-command')
+    this.#receiving = true
+    try {
+      if (record.op === Op.Fault) {
+        if (record.id && !this.#pending.get(record.id)) return this.close('invalid-fault')
+        return this.close('fault-' + String(record.meta))
+      }
+      if (record.op === Op.Close) return this.close('peer-closed')
+      if (this.#phase === 'opening') return this.#ready(record)
+      if (record.op === Op.Signal) return this.#signal(record, size)
+      if (record.op === Op.Result || record.op === Op.Retired) return this.#settle(record)
+      this.close('invalid-command')
+    } finally {
+      this.#receiving = false
     }
-    if (record.op === Op.Close) return this.close('peer-closed')
-    if (this.#phase === 'opening') return this.#ready(record)
-    if (record.op === Op.Signal) return this.#signal(record, size)
-    if (record.op === Op.Result || record.op === Op.Retired) return this.#settle(record)
-    this.close('invalid-command')
   }
 
   #ready(record: FlowRecord) {
@@ -149,7 +189,7 @@ class Session implements FlowSession {
     } catch {
       return this.close('invalid-ready')
     }
-    this.#capacity = ready.capacity
+    this.#pending.open(ready.capacity)
     this.#maxBytes = ready.maxBytes
     this.#phase = 'ready'
     this.#deliver(() => this.#options.onReady(ready))
@@ -165,41 +205,115 @@ class Session implements FlowSession {
       this.#outgoing.refund(this.#transfer)
       this.#transfer = 0
     }
+    if (this.#barrier) {
+      // Only a peer completing Work out of order can reach this hold. Reserve
+      // the entire packed backing, including metadata and any unused prefix.
+      const held = this.#held ??= []
+      if (held.length >= CONTROL_COUNT || this.#heldBytes + size > CONTROL_BYTES) return this.close('signal-limit')
+      this.#heldBytes += size
+      held.push({ after: this.#barrier, size, meta: record.meta, data: record.data })
+      return
+    }
     this.#deliver(() => this.#options.onSignal(record.meta, record.data))
   }
 
+  #publishControls(id: number) {
+    while (this.#held?.[0]?.after === id && this.#healthy()) {
+      const signal = this.#held.shift()!
+      this.#heldBytes -= signal.size
+      this.#deliver(() => this.#options.onSignal(signal.meta, signal.data))
+    }
+  }
+
+  // Consume ordinals even if the associated result is suppressed. A later
+  // standalone signal must still be the next event on the same guest stream.
+  #effects(buffers: ArrayBuffer[]) {
+    const effects = []
+    let total = 0
+    for (const buffer of buffers) {
+      const { op, generation, id, meta, data } = decodeRecord(buffer)
+      if (op !== Op.Signal || generation !== this.#options.generation ||
+          id !== ++this.#received || (data?.length ?? 0) > this.#maxBytes) {
+        throw new RangeError('Invalid FLOW work signal')
+      }
+      total += buffer.byteLength
+      effects.push({ meta, data })
+    }
+    if (!this.#incoming.take(total, effects.length)) throw new RangeError('FLOW effect budget exhausted')
+    return effects
+  }
+
   #settle(record: FlowRecord) {
-    const { id, start, count, meta, data = new Uint8Array(0) } = record
+    const { id, start, count, meta } = record
+    if (record.op === Op.Result && record.carrier !== this.#options.offer.carrier) {
+      return this.close('invalid-result')
+    }
     const job = this.#pending.get(id)
-    if (this.#completed.has(id) || job?.result) return
-    if (!job) return this.close('unknown-work')
+    if (!job) {
+      if (!this.#pending.completed.has(id)) this.close('unknown-work')
+      return
+    }
+    if (job.result) return
     if (record.op === Op.Retired) {
       if (!job.cancelled) return this.close('invalid-retirement')
       if (this.#options.stateful !== false) return this.close('reset-required')
       return this.#release(job)
     }
+    const data = record.data ?? new Uint8Array(0)
     if (start !== job.start || count !== job.count || data.length !== job.outputBytes) {
       return this.close('invalid-result')
     }
-    job.result = { id, start, count, meta, data }
-    if (this.#options.stateful === false) return this.#release(job)
-    // Keep out-of-order replies charged until all their state dependencies are known.
-    for (const prior of this.#pending.values()) {
-      if (!prior.result) break
-      this.#release(prior)
+    const result: Result = { id, start, count, meta, data }
+    if (job.context !== undefined) result.context = job.context
+    if (record.elapsedMs !== undefined) result.elapsedMs = record.elapsedMs
+    if (record.receipt) result.receipt = true
+    try {
+      if (record.signals) result.signals = this.#effects(record.signals)
+      if (this.#options.validateResult) {
+        const valid = this.#options.validateResult(result)
+        if (valid !== true) {
+          requireSynchronous(valid)
+          return this.close('invalid-result')
+        }
+      }
+    } catch {
+      return this.close('invalid-result')
     }
+    if (!this.#healthy()) return
+    job.result = result
+    job.receipt = record.receipt === true
+    if (this.#options.stateful === false) return this.#release(job)
+    if (record.signals) {
+      // Guest signal order and Work dependency order must both be realizable.
+      if (id < this.#barrier) return this.close('invalid-effect-order')
+      if (job !== this.#pending.first) this.#barrier = id
+    }
+    // Keep out-of-order replies charged until all their state dependencies are known.
+    while (this.#pending.first?.result) this.#release(this.#pending.first)
   }
 
   #release(job: Reservation) {
-    this.#pending.delete(job.id)
-    this.#used -= job.charge
-    rememberWork(this.#completed, job.id)
-    this.#incoming.refund(SIGNAL_BATCH, 64)
-    this.#deliver(() => {
-      if (job.cancelled) this.#options.onRetired?.(job.id)
-      else if (job.result) this.#options.onResult(job.result)
-    })
-    if (this.#phase === 'draining' && !this.#pending.size) this.close('drained')
+    const { id, cancelled, result, context, receipt, deadline } = job
+    if (this.#options.offer.carrier && performance.now() >= deadline) return this.close('timeout')
+    this.#pending.release(job)
+    this.#incoming.refund(SIGNAL_BATCH, SIGNAL_COUNT)
+    let disposition: unknown
+    try {
+      if (cancelled) this.#options.onRetired?.(id, context)
+      else if (result) disposition = this.#options.onResult(result)
+      if (receipt) requireSynchronous(disposition)
+    } catch {
+      return this.close('callback-error')
+    }
+    if (receipt && !cancelled && this.#healthy()) {
+      // A replacement may have reused the same slot during the callback.
+      if (performance.now() >= deadline) return this.close('timeout')
+      const op = disposition === false ? Op.Cancel : Op.Retired
+      this.#port.send(encodeRecord({ op, generation: this.#options.generation, id }))
+    }
+    if (this.#barrier === id) this.#barrier = 0
+    if (this.#held?.length) this.#publishControls(id)
+    if (this.#phase === 'draining' && !this.#pending.first) this.close('drained')
   }
 
   #deliver(callback: () => void) {
@@ -213,15 +327,16 @@ class Session implements FlowSession {
   drain = () => {
     if (this.#phase === 'closed') return
     this.#phase = 'draining'
-    if (!this.#pending.size) this.close('drained')
+    if (!this.#pending.first && !this.#held?.length) this.close('drained')
   }
 
   close = (reason = 'closed') => {
     if (this.#phase === 'closed') return
     this.#phase = 'closed'
     clearTimeout(this.#timer)
-    this.#pending.clear()
-    this.#completed.clear()
+    this.#pending.close()
+    this.#held = undefined
+    this.#heldBytes = this.#barrier = 0
     this.#port.close(encodeRecord({ op: Op.Close, generation: this.#options.generation, id: 0 }))
     this.#options.onClosed(reason)
   }

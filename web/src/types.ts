@@ -1,3 +1,5 @@
+import type { ReviewedProcessor } from './processor.ts'
+
 /** Stable operation numbers for the FLOW 1.0 browser record. */
 export const Op = {
   Open: 1, Ready: 2, Work: 3, Result: 4, Signal: 5,
@@ -15,6 +17,13 @@ export interface FlowRecord {
   count?: number
   meta?: unknown
   data?: Uint8Array
+  /** Only explicitly negotiated Work and Result records use separate storage. */
+  carrier?: 'native'
+  auxiliary?: Uint8Array
+  outputBytes?: number
+  elapsedMs?: number
+  signals?: ArrayBuffer[]
+  receipt?: true
 }
 
 export interface Offer {
@@ -24,6 +33,8 @@ export interface Offer {
   capacity: number
   maxBytes: number
   config?: unknown
+  /** Request a checked native Work/Result carrier. Omission retains packed records. */
+  carrier?: 'native'
 }
 
 export interface Ready {
@@ -32,6 +43,7 @@ export interface Ready {
   capacity: number
   maxBytes: number
   description?: unknown
+  carrier?: 'native'
 }
 
 export interface Work {
@@ -40,6 +52,15 @@ export interface Work {
   outputBytes: number
   meta?: unknown
   input?: Uint8Array
+  /** An independent optional span. Each move flag grants exclusive ownership. */
+  auxiliary?: Uint8Array
+  moveInput?: boolean
+  moveAuxiliary?: boolean
+  /** Side storage held by the host until completion, charged before admission. */
+  retainedBytes?: number
+  /** Opaque caller token. Never sent to a peer. */
+  context?: unknown
+  carrier?: 'native'
 }
 
 export interface Result {
@@ -48,6 +69,13 @@ export interface Result {
   count: number
   meta?: unknown
   data: Uint8Array
+  /** Supplied by the projection, independent of any processor metadata. */
+  elapsedMs?: number
+  context?: unknown
+  /** Native Work effects. Publish these only with an accepted result, in order. */
+  signals?: readonly { meta: unknown, data?: Uint8Array }[]
+  /** A trusted adapter is waiting for a synchronous presentation decision. */
+  receipt?: true
 }
 
 export interface ConnectOptions {
@@ -56,8 +84,12 @@ export interface ConnectOptions {
   offer: Offer
   timeoutMs?: number
   onReady(ready: Ready): void
-  onResult(result: Result): void
-  onRetired?(id: number): void
+  /** Check the entire profile result without publishing, even for cancelled work. */
+  validateResult?(result: Result): boolean
+  /** Deliver synchronously. Return false to decline a pending display. A Promise
+   * cannot authorize a display. The delivery must finish before the Work deadline. */
+  onResult(result: Result): unknown
+  onRetired?(id: number, context?: unknown): void
   onSignal(meta: unknown, data?: Uint8Array): void
   onClosed(reason: string): void
 }
@@ -77,6 +109,8 @@ export interface Block {
   count: number
   meta?: unknown
   input: Uint8Array
+  auxiliary?: Uint8Array
+  carrier?: 'native'
   output: Uint8Array
 }
 
@@ -114,6 +148,8 @@ export interface IframeOptions extends MountOptions {
   html: string
   title: string
   container: HTMLElement
+  dispatch?: 'guarded' | 'deferred'
+  processor?: ReviewedProcessor
 }
 
 export interface Binding {
@@ -123,6 +159,8 @@ export interface Binding {
 
 export interface FrameBinding extends Binding {
   frame: HTMLIFrameElement
+  /** Keep frame supervision active when a trusted runtime needs a different endpoint. */
+  forward?(): MessagePort
 }
 
 export interface WasmOptions extends MountOptions {

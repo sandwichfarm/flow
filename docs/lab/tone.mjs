@@ -12,7 +12,7 @@ for (let frame = 0; frame < frames; frame++) {
 export function request(value) {
   const events = [{ t: 0, kind: 'param', id: 'gain', value }]
   return {
-    start: 0, count: frames, input: new Uint8Array(tone.buffer.slice(0)),
+    start: 0, count: frames, input: new Uint8Array(tone.buffer),
     outputBytes: tone.byteLength, meta: { hasInput: true, events, bpm: 120, playing: true },
   }
 }

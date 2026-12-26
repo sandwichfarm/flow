@@ -4,7 +4,21 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { meterBase64 } from '../generated/meter.ts'
+import { mountWasm } from '../src/wasm.ts'
 import { admit } from '../src/wasm/engine.ts'
+
+test('A malformed or mismatched application pin fails before even reading the artifact', async () => {
+  const digest = 'b'.repeat(64)
+  for (const applicationPin of ['', 'b'.repeat(63), digest.toUpperCase(), 'c'.repeat(64)]) {
+    for (const execution of [undefined, 'interpreter', 'metered'] as const) {
+      await assert.rejects(mountWasm({
+        applicationPin, digest, execution,
+        get bytes(): Uint8Array { return assert.fail('refused pin read the bytes') },
+        onRevoked: () => assert.fail('refused pin created a binding'),
+      }), /Invalid Wasm application pin/)
+    }
+  }
+})
 
 test('Worker admission uses synchronous Wasm constructors for every execution policy', async t => {
   const file = join(process.env.CARGO_TARGET_DIR ?? 'target', 'wasm32-unknown-unknown/release/flow_histogram.wasm')

@@ -1,6 +1,7 @@
-import { isApplicationPin } from './admission.ts'
+import { forward } from './forward.ts'
 import { reserveStrict } from './iframe-budget.ts'
-import { prepareIframe, requireEmbeddingPolicy } from './iframe-document.ts'
+import { approvedDocument, prepareIframe, requireEmbeddingPolicy } from './iframe-document.ts'
+import { reserveProcessor, snapshotProcessor } from './processor.ts'
 import type { FrameBinding, IframeOptions } from './types.ts'
 
 interface Registration {
@@ -57,6 +58,8 @@ class Launch implements Registration {
   private signal?: AbortSignal
   private preparing?: AbortController
   private release?: () => void
+  private processorPending = false
+  private relay?: ReturnType<typeof forward>
   private loaded = false
   private active = false
   private ended = false
@@ -73,6 +76,7 @@ class Launch implements Registration {
     if (!Number.isInteger(timeout) || timeout < 1 || timeout > 0x7fff_ffff) {
       throw new RangeError('Invalid iframe startup timeout')
     }
+    const pinned = approvedDocument(options)
     this.onRevoked = options.onRevoked
     this.deadline = performance.now() + timeout
     this.resolve = resolve
@@ -83,10 +87,10 @@ class Launch implements Registration {
       this.abort()
       return
     }
-    if (!isApplicationPin(options)) {
-      this.release = reserveStrict()
+    if (!pinned || options.processor !== undefined) {
+      this.release = pinned ? reserveProcessor() : reserveStrict()
       if (!this.release) {
-        this.end('Strict iframe admission budget exceeded')
+        this.end((pinned ? 'Processor' : 'Strict iframe') + ' admission budget exceeded')
         return
       }
     }
@@ -94,9 +98,22 @@ class Launch implements Registration {
     // Cancellation and timeout must also stop parsing or assembly after a
     // pending digest or dynamic import completes.
     this.preparing = new AbortController()
+    this.processorPending = options.processor !== undefined
     prepareIframe({ ...options, signal: this.preparing.signal })
-      .then(html => this.attach(html, options))
-      .catch(error => this.end(String(error)))
+      .then(html => {
+        this.prepared()
+        this.attach(html, options)
+      })
+      .catch(error => {
+        this.prepared()
+        this.end(String(error))
+      })
+  }
+
+  private prepared(): void {
+    // An aborted digest or import still consumes its admission slot until it settles.
+    if (this.processorPending && this.ended) this.release?.()
+    this.processorPending = false
   }
 
   // A busy event loop can deliver the handshake before an overdue timer task.
@@ -172,7 +189,15 @@ class Launch implements Registration {
     this.signal = undefined
     this.preparing = undefined
     this.active = true
-    this.resolve({ port: this.port, frame: this.frame, dispose: () => this.end() })
+    this.resolve({ port: this.port, frame: this.frame, forward: this.forward, dispose: () => this.end() })
+  }
+
+  private forward = (): MessagePort => {
+    if (this.ended || this.relay || !this.port || !this.inspect()) {
+      throw new Error('FLOW frame cannot be forwarded')
+    }
+    this.relay = forward(this.port, this.failed)
+    return this.relay.port
   }
 
   private end(reason?: string): void {
@@ -186,11 +211,12 @@ class Launch implements Registration {
     this.port?.removeEventListener('message', this.checkMessage, true)
     this.port?.removeEventListener('messageerror', this.failed)
     this.port?.removeEventListener('close', this.failed)
-    this.port?.close()
+    if (this.relay) this.relay.close()
+    else this.port?.close()
     this.frame?.removeEventListener('load', this.load)
     this.frame?.removeEventListener('error', this.failed)
     this.frame?.remove()
-    this.release?.()
+    if (!this.processorPending) this.release?.()
     if (!reason) return
     if (this.active) this.onRevoked(reason)
     else if (this.signal?.aborted) this.reject(new DOMException(reason, 'AbortError'))
@@ -198,9 +224,15 @@ class Launch implements Registration {
   }
 }
 
-/** Mount already-authorized FLOW HTML. Pass the private port only to a trusted session. */
+/**
+ * Mount already-authorized FLOW HTML and pass the port only to a trusted session.
+ * Close the session on revocation and dispose this binding when the session ends.
+ * Frame navigation can overtake a terminal port message.
+ */
 export function mountIframe(options: IframeOptions): Promise<FrameBinding> {
   return new Promise((resolve, reject) => {
-    new Launch({ ...options }, resolve, reject)
+    const snapshot = { ...options }
+    if (snapshot.processor !== undefined) snapshot.processor = snapshotProcessor(snapshot.processor)
+    new Launch(snapshot, resolve, reject)
   })
 }

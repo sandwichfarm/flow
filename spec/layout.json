@@ -122,7 +122,8 @@
       "sender": "guest",
       "id": "work",
       "metadata": "none",
-      "data": "none"
+      "data": "none",
+      "hostUse": "requested-native-presentation-receipt"
     },
     {
       "op": 8,
@@ -204,6 +205,52 @@
           "type": "u32"
         }
       ]
+    }
+  },
+  "native": {
+    "carrier": "native",
+    "work": 3,
+    "result": 4,
+    "fields": [
+      "op",
+      "generation",
+      "id",
+      "start",
+      "count",
+      "outputBytes",
+      "elapsedMs",
+      "data",
+      "auxiliary",
+      "meta",
+      "signals",
+      "receipt"
+    ],
+    "capacity": 51,
+    "charge": {
+      "frame": 128,
+      "container": 16,
+      "scalar": 9,
+      "textUnit": 3,
+      "key": 8,
+      "keyUnit": 2
+    },
+    "limits": {
+      "keys": 16,
+      "asciiKeyBytes": 128,
+      "textUnits": 512,
+      "listEntries": 64,
+      "signals": 64,
+      "signalBytes": 262144,
+      "workBytes": 16777216,
+      "stageBytes": 33587200,
+      "heldControls": 256,
+      "heldPackedBytes": 1048576,
+      "heldDecodedBytes": 1048576
+    },
+    "presentation": {
+      "request": "receipt",
+      "accept": 7,
+      "discard": 6
     }
   }
 }

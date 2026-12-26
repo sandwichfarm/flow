@@ -1,9 +1,10 @@
-import { byteView } from './byte-view.ts'
+import { byteView, size } from './byte-view.ts'
+import { MAX_SLOTS, NATIVE_SLOTS } from './reservations.ts'
 import type { Description, FlowRecord, Offer, Ready, Work } from './types.ts'
 import { MAX_DATA_BYTES } from './wire.ts'
 
-const OFFER_KEYS = ['profile', 'minor', 'rate', 'capacity', 'maxBytes', 'config']
-const READY_KEYS = ['profile', 'minor', 'capacity', 'maxBytes', 'description']
+const OFFER_KEYS = ['profile', 'minor', 'rate', 'capacity', 'maxBytes', 'config', 'carrier']
+const READY_KEYS = ['profile', 'minor', 'capacity', 'maxBytes', 'description', 'carrier']
 
 function check(valid: unknown): asserts valid {
   if (!valid) throw new RangeError('Invalid FLOW negotiation')
@@ -54,29 +55,39 @@ export function readOffer(value: unknown): Offer {
     profile: profileId(map.profile),
     minor: integer(map.minor, 0, 0xffff),
     rate: integer(map.rate, 1, 0xffff_ffff),
-    capacity: integer(map.capacity, 1, 256),
+    capacity: integer(map.capacity, 1, MAX_SLOTS),
     maxBytes: integer(map.maxBytes, 1, MAX_DATA_BYTES),
   }
   if (Object.hasOwn(map, 'config')) offer.config = map.config
+  if (Object.hasOwn(map, 'carrier')) {
+    check(map.carrier === 'native')
+    offer.carrier = 'native'
+  }
   return offer
 }
 
 export function readReady(value: unknown, offer: Offer): Ready {
   const map = ownFields(value, READY_KEYS)
   check(map.profile === offer.profile && map.minor === 0)
+  check(Object.hasOwn(map, 'carrier') === (offer.carrier === 'native') && map.carrier === offer.carrier)
   const ready: Ready = {
     profile: offer.profile,
     minor: 0,
-    capacity: integer(map.capacity, 1, offer.capacity),
+    capacity: integer(map.capacity, 1, acceptedCapacity(offer)),
     maxBytes: integer(map.maxBytes, 1, offer.maxBytes),
   }
   if (Object.hasOwn(map, 'description')) ready.description = readDescription(map.description, ready.profile)
+  if (offer.carrier) ready.carrier = offer.carrier
   return ready
+}
+
+export function acceptedCapacity(offer: Offer): number {
+  return offer.carrier ? Math.min(offer.capacity, NATIVE_SLOTS) : offer.capacity
 }
 
 export function checkedData(data: Uint8Array | undefined, maxBytes: number): Uint8Array | undefined {
   const bytes = data === undefined ? undefined : byteView(data)
-  check((bytes?.length ?? 0) <= maxBytes)
+  check(bytes === undefined || size(bytes) <= maxBytes)
   return bytes
 }
 
@@ -84,6 +95,14 @@ export function checkedData(data: Uint8Array | undefined, maxBytes: number): Uin
 export function readWork(record: FlowRecord, maxBytes: number): Work {
   const { start, count, meta } = record
   check(start !== undefined && count !== undefined)
+  if (record.carrier === 'native') {
+    const { data: input, auxiliary } = record
+    check((input === undefined ? 0 : size(input)) + (auxiliary === undefined ? 0 : size(auxiliary)) <= maxBytes)
+    return {
+      start, count, input, auxiliary, meta, carrier: 'native',
+      outputBytes: integer(record.outputBytes, 0, maxBytes),
+    }
+  }
   check(typeof meta === 'object' && meta !== null && 'outputBytes' in meta)
   return {
     start, count,

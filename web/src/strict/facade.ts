@@ -138,13 +138,26 @@ export const facade = String.raw`
   })
   Object.defineProperties(globalThis, { flow: { value: flow }, window: { value: freeze({ flow }) } })
 
-  return (name, json, input, destination) => {
+  // Keep the FFI buffers private. A saved view must belong to the metered
+  // guest heap. Join authorized spans while making that one private copy.
+  function readInput(input, extra) {
+    if (input === undefined) return undefined
+    const first = new bytes(input)
+    if (extra === undefined) return new bytes(first)
+    const second = new bytes(extra)
+    const joined = new bytes(size(first) + size(second))
+    apply(set, joined, [first])
+    apply(set, joined, [second, size(first)])
+    return joined
+  }
+
+  return (name, json, input, destination, extra) => {
     check(!failed && !entering && description && methods.process)
     if (name === 'describe') return description
     const method = methods[name]
     if (!method) return '[[],[],[]]'
     const meta = json ? parse(json, unpack) : undefined
-    const source = input === undefined ? undefined : new bytes(new bytes(input))
+    const source = readInput(input, extra)
     units = items = sent = drawn = 0
     signals = changes = ''
     active = name !== 'close'

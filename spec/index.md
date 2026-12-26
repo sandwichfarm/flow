@@ -18,7 +18,7 @@ Choose a **profile** that defines the data and timing rules, then a **projection
 
 1. Read the [core contract](./core.md) for admission, version negotiation, time, order, cancellation and ownership.
 2. Apply [isolation and failure handling](./isolation.md) before processing any untrusted bytes.
-3. Implement the [metadata and binary records](./wire.md) used by your projection. Both projections use the metadata format. A native Wasm host can call the module directly.
+3. Implement the [representation](./wire.md) used by your projection. A browser can move the input and destination as independent allocations. A native Wasm host can call the module directly.
 4. Follow the [host walkthrough](./host.md), then exercise the [conformance cases](./conformance.md). The [extension guide](./projections.md) covers another runtime or profile.
 
 ## Status and conventions

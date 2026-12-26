@@ -7,11 +7,15 @@ import { instrument, moduleSource } from './web-source.mjs'
 import { exampleSource, facade, observer, observeSupervisor, quickjsSource, supervisor } from './quickjs.mjs'
 
 const realms = ['node', 'page', 'iframe', 'worker', 'quickjs']
+// Keep generation order with the execution requirement. A supervisor must
+// embed this run's instrumented worker even if the release files already exist.
 const entries = {
-  'web/src/bootstrap.ts': 'iframe',
-  'web/src/strict-bootstrap.ts': 'iframe',
-  'web/src/wasm/worker.ts': 'worker',
-  'web/src/strict/worker.ts': 'worker',
+  'web/src/bootstrap.ts': { asset: 'bootstrap', realm: 'iframe' },
+  'web/src/strict/worker.ts': { asset: 'strict-worker', realm: 'worker' },
+  'web/src/strict-bootstrap.ts': { asset: 'strict-bootstrap', realm: 'iframe' },
+  'web/src/wasm/worker.ts': { asset: 'wasm-worker', realm: 'worker' },
+  'web/src/processor-worker.ts': { asset: 'processor-worker', realm: 'worker' },
+  'web/src/processor-bootstrap.ts': { asset: 'processor-bootstrap', realm: 'iframe' },
 }
 
 function sandbox(temp) {
@@ -22,7 +26,6 @@ function sandbox(temp) {
   for (const path of paths) cpSync(path, join(project, path))
   symlinkSync(resolve('node_modules'), join(project, 'node_modules'), 'dir')
   symlinkSync(resolve('target'), join(project, 'target'), 'dir')
-  cpSync('web/generated/meter.ts', join(project, 'web/generated/meter.ts'))
   mkdirSync(join(temp, 'profiles'))
   return project
 }
@@ -67,14 +70,14 @@ function collect(temp, files) {
 
 export function webFile({ hits, lines, path, sha256 }) {
   const targets = Object.fromEntries([...hits].map(([key, set]) => [key, locations(set)]))
-  const realm = entries[path] ?? (path.endsWith('.html') ? 'quickjs' : undefined)
+  const realm = entries[path]?.realm ?? (path.endsWith('.html') ? 'quickjs' : undefined)
   const covered = new Set(realm ? targets[realm] : Object.values(targets).flat())
   return { path, sha256, lines, missed: lines.filter(line => !covered.has(line)), unmapped: [], targets }
 }
 
 function checkTargets(files) {
   const missing = []
-  for (const [path, realm] of Object.entries(entries)) {
+  for (const [path, { realm }] of Object.entries(entries)) {
     if (!files.find(file => file.path === path)?.targets[realm]?.length) missing.push(path + ' in ' + realm)
   }
   for (const realm of realms) {
@@ -84,7 +87,6 @@ function checkTargets(files) {
 }
 
 export function web(temp) {
-  run(process.execPath, ['scripts/generate.mjs', 'meter', 'histogram'], { inherit: true })
   const cwd = sandbox(temp)
   const token = randomUUID()
   const sources = sourcePaths('web').map(path => original(path, cwd))
@@ -92,9 +94,14 @@ export function web(temp) {
   if (guest < 0) throw Error('Missing QuickJS facade')
   sources.forEach((file, id) => prepare(file, id, { temp, token, guest, cwd }))
   const env = { FLOW_COVERAGE: temp, FLOW_COVERAGE_TOKEN: token, CARGO_TARGET_DIR: resolve('target') }
+  const hook = ['--import', './scripts/coverage/node-hook.mjs']
+  // Compile Rust from the workspace. Assemble browser assets only inside the
+  // sandbox. Both invocations must use the same generator and source counters.
+  run(process.execPath, [...hook, 'scripts/generate.mjs', 'meter', 'histogram'], { env, inherit: true })
+  cpSync('web/generated/meter.ts', join(cwd, 'web/generated/meter.ts'))
   const commands = [
-    ['scripts/generate.mjs', 'bootstrap', 'strict-worker', 'strict-bootstrap', 'wasm-worker'],
-    ['--import', './scripts/coverage/node-hook.mjs', '--test', 'web/test/*.test.ts', 'examples/histogram/tests/*.test.mjs'],
+    [...hook, 'scripts/generate.mjs', ...Object.values(entries).map(entry => entry.asset)],
+    [...hook, '--test', 'web/test/*.test.ts', 'examples/histogram/tests/*.test.mjs'],
     ['--test', '--test-concurrency=1', 'web/browser/*.test.mjs', ...globSync('spec/*.browser.mjs', { cwd })],
   ]
   const errors = []

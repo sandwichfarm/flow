@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { chromium, firefox, webkit } from 'playwright'
 import { collectCoverage, serve } from './server.mjs'
+import { exerciseReceipts, rejectWork } from './strict-receipts.mjs'
 
 const gain = await readFile(new URL('../../examples/gain.html', import.meta.url), 'utf8')
 const profile = 'probe/1'
@@ -29,7 +30,7 @@ async function host(t, engine) {
   await collectCoverage(page)
   page.setDefaultTimeout(7500)
   await page.goto(server.url)
-  for (const name of ['iframe', 'session']) await page.addScriptTag({ url: server.url + '/' + name + '.js' })
+  for (const name of ['iframe', 'session', 'types', 'wire']) await page.addScriptTag({ url: server.url + '/' + name + '.js' })
   const requests = []
   await page.context().route('**/*', route => {
     // WebKit exposes the opaque frame's in-memory worker to the route handler.
@@ -161,8 +162,29 @@ async function rejectControlBatch(page) {
   assert.deepEqual(await page.evaluate(i => slots[i].state.signals, index), [])
 }
 
+const publishing = artifact(guest(`
+  open(offer) {
+    if ('carrier' in offer) throw Error('private transport')
+  },
+  process(block) {
+    if ('carrier' in block || 'auxiliary' in block) throw Error('private transport')
+    const {input, output, meta} = block
+    flow.signal('started')
+    if (meta !== 'no display') flow.set('status', meta)
+    output.set(input)
+    if (meta === 'invalid') new Float32Array(output.buffer)[0] = NaN
+    flow.signal('finished')
+  },
+  signal(label) {
+    if (label === 'override') flow.set('status', 'newer control')
+    flow.set('progress', 'after ' + label)
+  }`, '<template><output id="status">Idle</output><output id="progress"></output></template>'))
+
 async function keepSiblingAlive(page) {
   const good = await launch(page, guest('process({ input, output }) { output.set(input) }'))
+  await exerciseReceipts(page, publishing)
+  await rejectWork(page, publishing, 'invalid')
+  await rejectWork(page, publishing, 'interval')
   for (const source of [
     'while (true) {}', 'new Uint8Array(20 * 1024 * 1024)', "flow.set('foreign', 1)",
     "flow.signal('bad', new Uint8Array(8193))",

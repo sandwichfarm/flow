@@ -6,6 +6,7 @@ import { plugins, root } from '../../scripts/assets.mjs'
 import { collectCoverage, serve } from './server.mjs'
 import { admissionCases, histogram, probe, section, spin, vectors } from './wasm-guest.mjs'
 import { checkLifecycle } from './wasm-lifecycle.mjs'
+import { nativeWork } from './wasm-native.mjs'
 import { assemble, engines, evaluateWorkers, launchBrowser, unexpectedRequests, workerTests } from './wasm-fixtures.mjs'
 
 // This harness is evaluated inside a disposable browser page. All requests
@@ -49,12 +50,17 @@ async function installHarness(vectors) {
 
   async function open(source, options = {}) {
     const state = await mount(source, options)
-    for (const key of ['ready', 'results', 'retired', 'signals', 'closed']) state[key] = []
+    for (const key of ['ready', 'results', 'retired', 'signals', 'closed', 'verified']) state[key] = []
     const host = state.binding.port
     const port = options.transfer ? structuredClone(host, { transfer: [host] }) : host
     state.session = Flow.connect(port, {
       offer: options.offer ?? vectors.offer, generation: 7,
       onReady: ready => state.ready.push(ready),
+      validateResult: options.checkResult ? ({ elapsedMs, meta }) => {
+        const valid = Number.isFinite(elapsedMs) && elapsedMs >= 0 && meta === undefined
+        state.verified.push(valid)
+        return valid
+      } : undefined,
       onResult: result => state.results.push(result),
       onRetired: id => state.retired.push(id),
       onSignal: (meta, data) => state.signals.push({ meta, bytes: data?.length ?? 0 }),
@@ -94,9 +100,9 @@ async function repeatAdmission(source) {
     )
     await launch({ pin: false })
     await launch({ pin: true, execution: 'interpreter' })
-    await launch({ pin: '0'.repeat(64) })
+    const mismatch = await launch({ pin: '0'.repeat(64) }).then(() => 'accepted', error => error.message)
     const c = await launch()
-    return { names: [original, b.description.name, c.description.name], corrupt, recorded,
+    return { names: [original, b.description.name, c.description.name], corrupt, mismatch, recorded,
       distinct: a.port !== b.port && b.port !== c.port }
   } finally {
     for (const guest of opened) guest.dispose()
@@ -210,7 +216,6 @@ function invocationCases() {
     { source: probe({ descriptor: section.replace('Histogram', 'Unknown') }),
       options: { failOpen: true }, reason: 'descriptor-mismatch' },
     { source: infinite, options: { pin: false }, reason: 'exhaustion' },
-    { source: infinite, options: { pin: 'a'.repeat(64) }, reason: 'exhaustion' },
     { source: infinite, options: { execution: 'metered' }, reason: 'exhaustion' },
     { source: infinite, options: { execution: 'interpreter' }, reason: 'exhaustion' },
     { source: infinite, options: { pin: false, execution: 'metered' }, reason: 'exhaustion' },
@@ -329,6 +334,7 @@ for (const engine of engines) {
     await t.test('Split modules load one local interpreter on first use and reuse it offline',
       () => checkLazyModule(browser, site))
     const check = workerTests(t, browser, site.url, page => page.evaluate(installHarness, vectors))
+    await nativeWork(check)
 
     await check('P01 Rust and WAT histogram guests across all policies, including pin overrides', async page => {
       for (const source of [null, assemble(histogram)]) {
@@ -356,8 +362,9 @@ for (const engine of engines) {
       assert.deepEqual(result, {
         names: Array(3).fill(vectors.descriptor.name), distinct: true,
         corrupt: 'Wasm launch failed (digest-verification-failed)',
+        mismatch: 'Invalid Wasm application pin',
         recorded: [['direct', false], ['direct', true], ['direct', true], ['metered', false],
-          ['interpreter', false], ['metered', false], ['direct', true]],
+          ['interpreter', false], ['direct', true]],
       })
     })
 
@@ -396,6 +403,15 @@ for (const engine of engines) {
       const outcomes = await evaluateWorkers(page, faults, { cases, good: probe() })
       const expected = cases.map(({ reason }) => ({ exact: true, results: 0, revoked: [reason] }))
       assert.deepEqual(outcomes, expected)
+    })
+    await check('W02 native Work rejects stale regions, traps and incorrect output before delivery', async page => {
+      const offer = { ...vectors.offer, carrier: 'native' }
+      const cases = invocationCases().filter(({ reason }) =>
+        ['invalid-length', 'memory-replaced', 'region-changed', 'unknown-status', 'exhaustion'].includes(reason))
+        .map(row => ({ ...row, options: { ...row.options, offer } }))
+      cases.push({ source: probe({ work: '(unreachable)' }), options: { offer }, reason: 'trap' })
+      const outcomes = await evaluateWorkers(page, faults, { cases, good: probe() })
+      assert.deepEqual(outcomes, cases.map(({ reason }) => ({ exact: true, results: 0, revoked: [reason] })))
     })
     await check('A queued launch expires independently and the full metered allowance recovers', async page => {
       const good = probe()

@@ -1,6 +1,6 @@
 # Metadata and browser records
 
-FLOW 1.0 uses one deterministic encoding for structured values in both projections. The **32-byte record prefix** belongs to the browser port. A [Wasm module](./wasm.md) receives a different, smaller layout. The [machine-readable layout](./layout.json) gives all fixed offsets.
+Use one ordered private endpoint. Open, Ready and control operations use [packed records](#one-record-per-message). Work and Result use the representation selected at Open. The [native carrier](#native-work-and-result) sends ordinary values and transfers independent buffers directly. A [Wasm module](./wasm.md) receives a private call layout. The [machine-readable layout](./layout.json) lists the fields and limits.
 
 ## Structured values
 
@@ -29,9 +29,59 @@ For example, `{"b":0,"aa":0.5}` encodes as `a2 61 62 00 62 61 61 fb 3f e0 00 00 
 
 A JavaScript binding maps byte strings to private `Uint8Array` values, arrays to dense arrays and maps to plain records. Accept only own enumerable string-keyed data properties. Reject getters, setters, symbol fields, cycles and implicit conversions. Do not pass an untrusted executable object into a trusted realm for inspection. The [JSON Schema](./metadata.schema.json) covers the JSON-compatible subset of Open, Ready and Work. Use the relevant `$defs` member for the opcode. Byte strings, encoded size, negotiation and canonical form require their own checks.
 
+## Native Work and Result
+
+Select this representation only when both the Open and Ready maps contain `carrier: "native"`. Each Work or Result is one structured-clone message. The receiver MUST check the representation against the live session and reject an unexpected operation or shape. Close unexpected ports and terminate the binding. Never trust a message to choose its own carrier.
+
+The message is a plain record with **all twelve** own enumerable data properties below, no extensions and no capabilities. A dash means the property has value `undefined`. An optional value uses `undefined` when absent. Numeric fields are JavaScript numbers. Apply [core integer and interval limits](./core.md#time-and-order).
+
+| Property | Host → guest | Guest → host |
+| --- | --- | --- |
+| `op` | 3 | 4 |
+| `generation` | Live generation | Echo |
+| `id` | Next Work ordinal in the command stream | Echo |
+| `start`, `count` | Work interval | Echo both exactly |
+| `outputBytes` | Integer 0 through the agreed maximum | — |
+| `elapsedMs` | — | Optional finite, nonnegative measurement from the trusted executor |
+| `data` | Optional primary buffer | Required buffer of exactly the promised size, including zero |
+| `auxiliary` | Optional independent buffer | — |
+| `meta` | Optional profile value | Optional profile value |
+| `signals` | — | Optional dense array of 1–64 packed Signals |
+| `receipt` | — | Optional literal `true` for a held presentation change |
+
+### Buffers
+
+Every buffer is one exact ordinary fixed-length, attached, unshared `ArrayBuffer`. Backings in a message MUST be disjoint, including encoded metadata and every Signal. Check the combined primary and auxiliary length against `maxBytes`. Profiles assign roles, alignment, shapes and byte order. No processing buffer resides in an envelope or in metadata.
+
+An exclusive grant lets the sender list that backing for transfer. Without a grant, an immediate structured clone can isolate a borrowed full input. Copy a valid subrange to a private exact allocation before sending. If the sender defers a borrowed request, take an isolated snapshot at admission. Return the destination by transfer. Do not retain or expose previous output views across a reuse. Never transfer an interpreter heap or a Wasm memory object.
+
+### Metadata
+
+Leave absent metadata undefined. The native form supports a scalar or a map with at most 16 keys. A scalar is null, a boolean, a safe integer, a finite non-integral number or a well-formed string of at most 512 UTF-16 code units. Canonicalize signed integer zero to zero. This rule never converts the contents of a processing buffer.
+
+Keys are ASCII strings of at most 128 bytes, subject to the reserved names above. Each value is a scalar or a dense list of at most 64 items. Each list item is a scalar or a map of at most 16 scalar entries. Apply the same key restrictions at both levels. Preserve list order and canonical key order when exposing the value. Reject holes, accessors and unexpected properties.
+
+Charge 16 bytes per map or array, 8 plus twice the key length per key, 9 per scalar and an additional three bytes per UTF-16 code unit in a string scalar. Charge zero for absence. A sender MAY instead represent any valid metadata value as one exact, independently transferred buffer containing a single [canonical item](#structured-values). Use the latter for values outside the structured subset or exceeding its 65,536-byte charge. Charge the exact encoded size. A raw metadata buffer containing no item is invalid. Byte-string metadata therefore always has an explicit type. A receiver MUST validate either representation before invoking the processor.
+
+### Effects and timing
+
+Each embedded Signal has the enclosing generation, the next guest Signal ordinal and the normal Signal shape and limits. Check the entire batch, at most 262,144 packed bytes, and charge its count and bytes against the receiving rate limits. The host MUST validate the complete profile result and every effect before committing either. Discard effects of failed or cancelled work. Preserve their order at commit. A standalone Signal retains its own ordering and control semantics. Timing is diagnostic. An authored metadata value cannot substitute for an executor measurement.
+
+On a stateful binding, if a result with attached Signals arrives before an earlier outstanding result, hold the batch until its dependencies settle. A later standalone Signal cannot overtake the held batch. Charge it at receipt, preserve its position and keep it even if the earlier batch is cancelled. If two batches would require incompatible dependency and Signal order, terminate before publishing either. Check liveness after every host callback.
+
+### Presentation receipt
+
+Only the trusted presentation adapter can request this receipt. With `receipt: true`, hold the display change until a positive host-to-guest Retired for this exact generation and Work ordinal. Requesting the receipt adds no work ordinal. The host sends it after synchronous acceptance by a live, current job before its original deadline. A replacement using the same slot cannot extend that deadline. Cancel suppresses the change. Remove the pending callback before invoking it. Reject an unknown or duplicate positive receipt for the active generation. A fault or teardown discards outstanding changes. A private implementation MUST bound pending callbacks, bytes and display targets. Ordinary processing needs no receipt.
+
+### Browser credit
+
+The reference browser binding reserves a maximum of 16,777,216 work bytes per instance. Count the packed request length or 128 bytes plus the native metadata charge and both input lengths. Add the promised output length and all retained private bytes, including profile evidence. Reserve before transferring any buffer.
+
+The binding also caps staged completion storage at 33,587,200 logical bytes. Reserve 128 bytes plus two 65,536-byte metadata allowances per packed slot. Native slots add two 262,144-byte Signal allowances. This accounts for transmitted and decoded values. The respective charges are 131,200 and 655,488 bytes. Open can offer up to 256 slots. A native Ready MUST select at most 51 and stay within the offer. These charges bound admission. They do not predict the browser's physical allocation or include the binding's separate runtime and display budgets.
+
 ## One record per message
 
-After the [iframe handoff](./iframe.md), the sender MUST transfer one fixed, ordinary, unshared [ArrayBuffer](https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Transferable_objects) as the entire message. The receiver MUST reject wrappers, extra ports, shared storage, resizable buffers and malformed records. Close any unexpected transferred ports. A message has no trailing bytes, concatenated records, sender field, extra envelope or additional authority.
+For a packed record the sender MUST transfer one fixed, ordinary, unshared [ArrayBuffer](https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Transferable_objects) as the entire message. The receiver MUST reject wrappers, extra ports, shared storage, resizable buffers and malformed records. Close any unexpected transferred ports. A message has no trailing bytes, concatenated records, sender field, extra envelope or additional authority.
 
 ```text
 0                 8                16                24                32
@@ -64,6 +114,7 @@ All offsets are in bytes from the beginning of the message. Read the full u64 be
 | 5 Signal, either | Next in sender's stream | One profile value | Optional |
 | 6 Cancel, host | Work target | Absent | None |
 | 7 Retired, guest | Work target | Absent | None |
+| 7 Retired, host | Pending native presentation receipt only | Absent | None |
 | 8 Fault, guest | 0 or work target | Text, 1–128 UTF-8 bytes | None |
 | 9 Close, either | 0 | Absent | None |
 

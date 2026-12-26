@@ -11,7 +11,7 @@ registerHooks({
   load(url, context, next) {
     if (url.startsWith('file:')) {
       const file = relative(process.cwd(), fileURLToPath(url))
-      if (file.startsWith('web/src/') && /\.[cm]?[jt]s$/.test(file)) {
+      if (file === 'scripts/generate.mjs' || (file.startsWith('web/src/') && /\.[cm]?[jt]s$/.test(file))) {
         const source = readFileSync(join(process.env.FLOW_COVERAGE, 'node', file), 'utf8')
         return { source, format: 'module', shortCircuit: true }
       }

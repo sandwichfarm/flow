@@ -44,6 +44,9 @@
         },
         "config": {
           "$ref": "#/$defs/value"
+        },
+        "carrier": {
+          "const": "native"
         }
       },
       "required": [
@@ -78,6 +81,9 @@
         },
         "description": {
           "$ref": "#/$defs/Description"
+        },
+        "carrier": {
+          "const": "native"
         }
       },
       "required": [
@@ -86,7 +92,23 @@
         "capacity",
         "maxBytes"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "carrier"
+            ]
+          },
+          "then": {
+            "properties": {
+              "capacity": {
+                "maximum": 51
+              }
+            }
+          }
+        }
+      ]
     },
     "Description": {
       "type": "object",

@@ -3,6 +3,7 @@ import {
   Scope, newQuickJSWASMModuleFromVariant, newVariant,
   type QuickJSContext, type QuickJSHandle, type QuickJSRuntime, type VmCallResult,
 } from 'quickjs-emscripten-core'
+import { exactBuffer } from '../byte-view.ts'
 import { encodeValue } from '../cbor.ts'
 import { readDescription } from '../negotiation.ts'
 import type { Description } from '../types.ts'
@@ -12,6 +13,7 @@ export interface Invocation {
   name: 'open' | 'signal' | 'process' | 'control' | 'close'
   meta?: unknown
   input?: Uint8Array
+  auxiliary?: Uint8Array
   output?: Uint8Array
 }
 
@@ -61,12 +63,17 @@ function deserialize(_key: string, value: unknown): unknown {
 
 function invoke(context: QuickJSContext, dispatch: QuickJSHandle, request: Invocation): Reply {
   return Scope.withScope(scope => {
-    const { name, input, output, meta } = request
+    const { name, input, auxiliary, output, meta } = request
     const label = scope.manage(context.newString(name))
     const args = scope.manage(context.newString(JSON.stringify(meta, serialize) ?? ''))
-    const source = input ? scope.manage(context.newArrayBuffer(input.slice().buffer)) : context.undefined
-    const target = output ? scope.manage(context.newArrayBuffer(new ArrayBuffer(output.length))) : context.undefined
-    const reply = scope.manage(success(context.callFunction(dispatch, context.undefined, label, args, source, target)))
+    // newArrayBuffer makes a synchronous copy into private VM memory. Never
+    // give it adjacent bytes. The facade allocates the author's zeroed output.
+    const copy = (view?: Uint8Array) =>
+      view ? scope.manage(context.newArrayBuffer(exactBuffer(view, false))) : context.undefined
+    const source = copy(input?.length ? input : auxiliary ?? input)
+    const extra = copy(input?.length ? auxiliary : undefined)
+    const target = copy(output)
+    const reply = scope.manage(success(context.callFunction(dispatch, context.undefined, label, args, source, target, extra)))
     const parsed: Reply = JSON.parse(context.getString(reply), deserialize)
     if (parsed[0].length) encodeValue(parsed[0][0])
     if (output?.length) output.set(scope.manage(context.getArrayBuffer(target)).value)

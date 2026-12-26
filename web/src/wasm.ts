@@ -114,8 +114,9 @@ export async function mountWasm(options: WasmOptions): Promise<WasmBinding> {
   if (execution !== undefined && execution !== 'interpreter' && execution !== 'metered') {
     throw new TypeError('Invalid Wasm execution policy')
   }
-  const bytes = snapshotBytes(options.bytes, 4 * 1024 * 1024)
   const pinned = isApplicationPin({ digest, applicationPin, onRevoked })
+  if (applicationPin !== undefined && !pinned) throw new TypeError('Invalid Wasm application pin')
+  const bytes = snapshotBytes(options.bytes, 4 * 1024 * 1024)
   const policy = execution ?? (pinned ? 'direct' : 'metered')
   const lease = await pool.reserve(bytes.byteLength, policy === 'direct', timeoutMs, signal)
   return supervise({ bytes, digest, execution: policy }, lease, { timeoutMs, onRevoked, signal })

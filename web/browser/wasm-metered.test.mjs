@@ -185,11 +185,15 @@ async function expansion(page) {
     const observed = await evaluateWorkers(page, execute, { source: oversized, blocks, ...policy })
     assert.deepEqual(observed.results, [blocks[0].result])
   }
-  for (const policy of [
-    { pin: false }, { pin: 'a'.repeat(64) }, { pin: true, execution: 'metered' }, { execution: 'metered' },
-  ]) {
+  for (const policy of [{ pin: false }, { pin: true, execution: 'metered' }, { execution: 'metered' }]) {
     const outcome = await evaluateWorkers(page, execute, { source: oversized, blocks, ...policy })
     assert.deepEqual(outcome, { refused: 'Wasm launch failed (admission-limit)' })
+  }
+  for (const source of [guest(), oversized]) {
+    for (const execution of [undefined, 'metered', 'interpreter']) {
+      const outcome = await evaluateWorkers(page, execute, { source, blocks, execution, pin: 'a'.repeat(64) })
+      assert.deepEqual(outcome, { refused: 'Invalid Wasm application pin' })
+    }
   }
 }
 

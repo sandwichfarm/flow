@@ -2,6 +2,7 @@ import { bootstrapSource } from '../generated/bootstrap.ts'
 import { isApplicationPin, verifyDigest } from './admission.ts'
 import { checkedDocument, strictSourceBytes } from './iframe-budget.ts'
 import { forbiddenMarkup } from './iframe-guard.ts'
+import { prepareProcessor } from './processor.ts'
 import type { IframeOptions } from './types.ts'
 
 const pinnedSourceBytes = 16 * 1024 * 1024
@@ -18,20 +19,25 @@ function policy(strict: boolean): string {
   return '<meta http-equiv="Content-Security-Policy" content="' + sources.join('; ') + '">'
 }
 
-function script(source: string, attributes = ''): string {
+function script(source: string, attributes: string): string {
   // A bundled string literal must never be able to terminate its script element.
   return '<script' + attributes + '>' + source.replace(/<\/script/gi, '<\\/script') + '</script>'
 }
 
-function pinnedDocument(html: string): string {
+function pinnedDocument(html: string, dispatch: IframeOptions['dispatch'] = 'deferred'): string {
   if (forbiddenMarkup(html)) {
     throw new Error('Forbidden browsing context, navigation or resource hint')
   }
-  const injected = policy(false) + script(bootstrapSource)
   const head = /^\s*(?:<!doctype\s+html\s*>\s*)?(?:<html(?:\s+lang="[\w-]+")?\s*>\s*)?<head\s*>/i
   const prefix = html.match(head)?.[0]
-  if (prefix) return prefix + injected + html.slice(prefix.length)
-  return '<!doctype html><html><head>' + injected + '</head>' + html
+  // The parser must never see authored tags if the bootstrap fails. Capture its
+  // insertion operation privately, before guardDocument removes the public sink.
+  const rest = prefix ? html.slice(prefix.length) : '</head>' + html
+  const inert = JSON.stringify(rest).replaceAll('<', '\\u003c')
+  const source = '(()=>{const enter=Document.prototype.write.bind(document);\n' +
+    bootstrapSource + '\n;enter(' + inert + ')})()'
+  return (prefix ?? '<!doctype html><html><head>') + policy(false) +
+    script(source, ' data-dispatch="' + dispatch + '"')
 }
 
 async function strictDocument(html: string, signal?: AbortSignal): Promise<string> {
@@ -47,9 +53,21 @@ async function strictDocument(html: string, signal?: AbortSignal): Promise<strin
   return checkedDocument(page)
 }
 
+export function approvedDocument(options: IframeOptions): boolean {
+  const pinned = isApplicationPin(options)
+  const { applicationPin, dispatch, processor } = options
+  if (!pinned && (applicationPin !== undefined || dispatch !== undefined || processor !== undefined)) {
+    throw new Error('Invalid FLOW application pin for a reviewed document')
+  }
+  if (dispatch !== undefined && (processor !== undefined || dispatch !== 'guarded' && dispatch !== 'deferred')) {
+    throw new Error('Invalid FLOW dispatch selection')
+  }
+  return pinned
+}
+
 export async function prepareIframe(options: IframeOptions): Promise<string> {
   const { html, digest } = options
-  const pinned = isApplicationPin(options)
+  const pinned = approvedDocument(options)
   const limit = pinned ? pinnedSourceBytes : strictSourceBytes
   if (typeof html !== 'string' || !html || html.length > limit || /[\uD800-\uDFFF]/u.test(html)) {
     throw new Error('Expected bounded, well-formed HTML text')
@@ -58,7 +76,8 @@ export async function prepareIframe(options: IframeOptions): Promise<string> {
   if (bytes.length > limit) throw new RangeError('HTML exceeds byte limit')
   await verifyDigest(bytes, digest)
   options.signal?.throwIfAborted()
-  return pinned ? pinnedDocument(html) : strictDocument(html, options.signal)
+  if (options.processor !== undefined) return prepareProcessor(options, script)
+  return pinned ? pinnedDocument(html, options.dispatch) : strictDocument(html, options.signal)
 }
 
 export function requireEmbeddingPolicy(container: HTMLElement): void {

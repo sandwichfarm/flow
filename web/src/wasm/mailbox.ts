@@ -3,16 +3,24 @@ import { decodeValue, encodeValue, MAX_METADATA_BYTES } from '../cbor.ts'
 import { readDescription, readReady } from '../negotiation.ts'
 import { Op, type Description, type Work } from '../types.ts'
 import { MAX_DATA_BYTES } from '../wire.ts'
+import { WORK_PREFIX, writePrefix } from './work.ts'
 
-const WORK_PREFIX = 24
 const SIGNAL_PREFIX = 4
 export const MAILBOX_LIMIT = MAX_DATA_BYTES + MAX_METADATA_BYTES + WORK_PREFIX
 
-type Opcode = typeof Op.Open | typeof Op.Work | typeof Op.Signal | typeof Op.Close
+export type Opcode = typeof Op.Open | typeof Op.Work | typeof Op.Signal | typeof Op.Close
 
 export interface Processor {
   maxBytes: number
   call(op: Opcode, input: Uint8Array): Uint8Array
+}
+
+export interface CompiledProcessor extends Processor {
+  work(request: Work): Uint8Array
+}
+
+export interface SupervisedProcessor extends Processor {
+  measure?(request: Work): { data: Uint8Array, elapsedMs: number }
 }
 
 const errors = new Map([
@@ -51,11 +59,7 @@ function packet(prefix: number, meta: unknown, data?: Uint8Array) {
 
 function packWork(work: Work): Uint8Array {
   const { bytes, view, length } = packet(WORK_PREFIX, work.meta, work.input)
-  view.setBigUint64(0, BigInt(work.start), true)
-  view.setUint32(8, work.count, true)
-  view.setUint32(12, length, true)
-  view.setUint32(16, work.input?.byteLength ?? 0, true)
-  view.setUint32(20, work.outputBytes, true)
+  writePrefix(view, work, length, work.input?.byteLength ?? 0)
   return bytes
 }
 
@@ -76,13 +80,17 @@ function unpackSignal(bytes: Uint8Array) {
 }
 
 export function asExecutor(
-  processor: Processor, descriptor: Description, finish: (reason: string) => void,
+  processor: SupervisedProcessor, descriptor: Description, finish: (reason: string) => void,
 ): Executor {
   return {
     open(offer) {
       if (offer.profile !== descriptor.profile) throw new GuestFault('profile-mismatch')
-      const output = processor.call(Op.Open, encodeValue(offer))
-      const ready = readReady(decodeValue(output), offer)
+      // The worker negotiates its own transport. The original guest ABI sees
+      // only the profile offer and cannot select a browser representation.
+      const { carrier, ...abi } = offer
+      if (carrier && !processor.measure) throw new GuestFault('unsupported-configuration')
+      const output = processor.call(Op.Open, encodeValue(abi))
+      const ready = readReady(decodeValue(output), abi)
       if (ready.maxBytes > processor.maxBytes) throw new GuestFault('insufficient-space')
       if (ready.description !== undefined) {
         const selected = readDescription(ready.description, descriptor.profile)
@@ -90,9 +98,11 @@ export function asExecutor(
           throw new GuestFault('descriptor-mismatch')
         }
       }
+      if (carrier) ready.carrier = carrier
       return ready
     },
     process(work) {
+      if (work.carrier === 'native') return processor.measure!(work)
       const data = processor.call(Op.Work, packWork(work))
       if (data.byteLength !== work.outputBytes) throw new GuestFault('invalid-length')
       return { data }

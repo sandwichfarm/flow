@@ -1,46 +1,108 @@
-import type { FlowRecord } from './types.ts'
+import { fixedLength } from './byte-view.ts'
+import { inspectNative, type NativePacket } from './native.ts'
+import { unpackMetadata } from './native-meta.ts'
+import { privateDispatch } from './private-dispatch.ts'
+import type { FlowRecord, IframeOptions } from './types.ts'
 import { decodeRecord } from './wire.ts'
 
 // Closing is final. A weak claim survives teardown without retaining the handle.
 const claimed = new WeakSet<MessagePort>()
+
+export function claimPort(port: MessagePort): void {
+  if (claimed.has(port)) throw new TypeError('FLOW port already bound')
+  claimed.add(port)
+}
 
 interface Receiver {
   receive(record: FlowRecord, size: number): void
   fail(reason: string): void
 }
 
+const isBuffer = Function.prototype[Symbol.hasInstance].bind(ArrayBuffer)
+const own = Object.hasOwn
+const messageGetter = (field: string) =>
+  Function.prototype.call.bind(Object.getOwnPropertyDescriptor(MessageEvent.prototype, field)!.get!)
+const readPorts = messageGetter('ports')
+const readData = messageGetter('data')
+const closePort = Function.prototype.call.bind(MessagePort.prototype.close)
+
+interface Packed {
+  buffer: ArrayBuffer
+  byteLength: number
+}
+
+type Delivery = Packed | ReturnType<typeof inspectNative>
+
+function packed(value: Delivery): value is Packed {
+  return own(value, 'buffer')
+}
+
+function raw(value: unknown): value is ArrayBuffer {
+  return isBuffer(value)
+}
+
+function decode(packet: Delivery) {
+  if (packed(packet)) return decodeRecord(packet.buffer)
+  packet.record.meta = unpackMetadata(packet.record.meta)
+  return packet.record
+}
+
+function inspect(event: MessageEvent): Delivery {
+  const data = readData(event)
+  if (!raw(data)) return inspectNative(data, event)
+  return { buffer: data, byteLength: fixedLength(data) }
+}
+
 /** Capture the native operations while the bootstrap has sole use of the realm. */
-export function bindPort(port: MessagePort, receiver: Receiver) {
-  if (claimed.has(port)) throw new TypeError('FLOW port already bound')
-  claimed.add(port)
+export function bindPort(port: MessagePort, receiver: Receiver, dispatch?: IframeOptions['dispatch']) {
+  claimPort(port)
   const post = port.postMessage.bind(port)
   const remove = port.removeEventListener.bind(port)
   const release = port.close.bind(port)
   let live = true
+  const queue = dispatch === 'deferred' ? privateDispatch(deliver, revoke, reason => receiver.fail(reason)) : undefined
 
-  function reject(event: MessageEvent) {
-    for (const extra of event.ports ?? []) extra.close()
-    receiver.fail('malformed-record')
+  function failed(reason: string) {
+    if (queue) queue.reject(reason)
+    else receiver.fail(reason)
   }
 
-  function receive(event: MessageEvent<unknown>) {
-    if (!event.ports || event.ports.length || !(event.data instanceof ArrayBuffer)) return reject(event)
+  function deliver(packet: Delivery) {
     let record: FlowRecord
     try {
-      record = decodeRecord(event.data)
+      record = decode(packet)
     } catch {
-      return reject(event)
+      return failed('malformed-record')
     }
-    receiver.receive(record, event.data.byteLength)
+    receiver.receive(record, packet.byteLength)
   }
+
+  function read(event: MessageEvent, error: boolean) {
+    if (!live) return
+    let packet: Delivery | undefined
+    try {
+      const extras: readonly MessagePort[] = readPorts(event)
+      for (let i = 0; i < extras.length; i++) closePort(extras[i]!)
+      if (!extras.length && !error) packet = inspect(event)
+    } catch {
+      return failed('malformed-record')
+    }
+    if (!packet) return failed('malformed-record')
+    if (queue) queue.accept(packet, packet.byteLength + (packed(packet) ? 0 : packet.record.outputBytes ?? 0))
+    else deliver(packet)
+  }
+
+  const receive = (event: MessageEvent) => read(event, false)
+  const reject = (event: MessageEvent) => read(event, true)
 
   function disconnected() {
-    receiver.fail('port-closed')
+    failed('port-closed')
   }
 
-  function send(buffer: ArrayBuffer): boolean {
+  function send(packet: ArrayBuffer | NativePacket): boolean {
     try {
-      post(buffer, [buffer])
+      if (raw(packet)) post(packet, [packet])
+      else post(packet.body, packet.transfers)
       return true
     } catch {
       if (live) receiver.fail('port-error')
@@ -48,7 +110,8 @@ export function bindPort(port: MessagePort, receiver: Receiver) {
     }
   }
 
-  function close(last?: ArrayBuffer) {
+  function revoke(last?: ArrayBuffer) {
+    if (!live) return
     live = false
     remove('message', receive)
     remove('messageerror', reject)
@@ -61,7 +124,11 @@ export function bindPort(port: MessagePort, receiver: Receiver) {
   port.addEventListener('messageerror', reject)
   port.addEventListener('close', disconnected)
   port.start()
-  return { send: (buffer: ArrayBuffer) => live && send(buffer), close }
+  function close(last?: ArrayBuffer) {
+    queue?.stop()
+    revoke(last)
+  }
+  return { send: (packet: ArrayBuffer | NativePacket) => live && send(packet), close }
 }
 
 /** A continuous 100 ms refill bounds both tiny events and large control transfers. */
@@ -70,7 +137,8 @@ export class SignalBudget {
   #bytes: number
   #recordLimit: number
   #byteLimit: number
-  #last = performance.now()
+  #now = performance.now.bind(performance)
+  #last = this.#now()
 
   constructor(records: number, bytes: number) {
     this.#recordLimit = this.#records = records
@@ -78,7 +146,7 @@ export class SignalBudget {
   }
 
   take(size: number, records = 1): boolean {
-    const now = performance.now()
+    const now = this.#now()
     const refill = (now - this.#last) / 100
     this.#last = now
     this.#records = Math.min(this.#recordLimit, this.#records + this.#recordLimit * refill)
@@ -94,12 +162,6 @@ export class SignalBudget {
     this.#bytes = Math.min(this.#byteLimit, this.#bytes + size)
     this.#records = Math.min(this.#recordLimit, this.#records + records)
   }
-}
-
-/** A compliant sender can have at most 256 requests in flight. */
-export function rememberWork(ids: Set<number>, id: number) {
-  ids.add(id)
-  if (ids.size > 256) ids.delete(ids.values().next().value!)
 }
 
 export function nextOrdinal(previous: number, fail: (reason: string) => void): number {

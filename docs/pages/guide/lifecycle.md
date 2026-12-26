@@ -10,6 +10,8 @@ The host checks the original artifact, creates a fresh binding and chooses a gen
 
 Registration can happen before or after Open. Both must finish before Ready. A profile can require additional setup before the first block. The audio example uses a configure signal and a profile-level ready reply.
 
+For a compatible browser pair, the host can add `carrier: 'native'` to Open. Ready must echo this choice. Then each Work and Result carries its own fields and separate transferable buffers. An omitted carrier keeps the packed representation. A compiled guest can still use its private memory layout in either case.
+
 ## Send four ticks
 
 The host reserves a slot and memory for the work, input, 1,024-byte result and associated overhead. It issues a request for `[0, 4)`. This interval includes tick 0 and excludes tick 4.
@@ -25,9 +27,13 @@ const work = {
 
 The processor may read the input and write the output during this call. It may keep private state. It cannot keep using a borrowed view after the call returns.
 
+This example keeps the host input. With the native carrier a host that has finished reading those four bytes can instead [grant exclusive ownership](../api/javascript.md#send-an-owned-buffer). Successful transfer detaches the sender's views. Inputs needed for retries, validation or another consumer still need independent protection.
+
 ## Accept exactly one answer
 
 The host checks the binding, generation, request, interval, deadline and length. It then applies the histogram rules. Bins 0 and 255 each contain one. Bin 7 contains two. Every other bin is zero. A duplicate cannot advance the timeline or release the same reservation twice.
+
+Validate any signals produced inside native Work before exposing the result. A cancelled interval loses those signals. A pending display change can require a [separate acknowledgment](../spec/wire.md#presentation-receipt). Ordinary blocks have no extra acknowledgment.
 
 The [two projections](./histogram.md) carry this operation differently. The host can use the same expected result bytes.
 

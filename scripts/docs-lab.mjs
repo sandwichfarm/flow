@@ -46,6 +46,8 @@ async function editAudio(page) {
   await run(page, /finite stereo samples/)
   await editor.fill(example.replace('if (gain !== initial) display()', 'return 99'))
   await run(page, /Unexpected result metadata/)
+  await editor.fill(example.replace('if (gain !== initial) display()', "flow.signal({ type: 'wrong' })"))
+  await run(page, /Unexpected processor signal/)
   await editor.fill(example.replace("flow.signal({ type: 'ready' })", 'return'))
   await run(page, /did not complete/)
   await page.locator('#reset').click()

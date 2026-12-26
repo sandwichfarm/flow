@@ -60,7 +60,8 @@ async function compare() {
   const expected = new Uint32Array(256)
   for (const byte of block.input) expected[byte]++
   const first = await dispatch(source.value, 'flow.histogram/1', block)
-  const second = await dispatch(compiled, 'flow.histogram/1', block)
+  // The first reader borrows the pixels. Only the final reader may detach them.
+  const second = await dispatch(compiled, 'flow.histogram/1', { ...block, moveInput: true })
   const bins = new DataView(first.buffer, first.byteOffset, first.byteLength)
   const correct = expected.every((value, i) => value === bins.getUint32(i * 4, true))
   if (!correct || !first.every((byte, i) => byte === second[i])) {

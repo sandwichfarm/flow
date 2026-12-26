@@ -14,10 +14,12 @@
     ".": "./web/src/index.ts",
     "./types": "./web/src/types.ts",
     "./wire": "./web/src/wire.ts",
+    "./native": "./web/src/native.ts",
     "./cbor": "./web/src/cbor.ts",
     "./session": "./web/src/session.ts",
     "./guest": "./web/src/guest.ts",
     "./iframe": "./web/src/iframe.ts",
+    "./processor-build": "./web/src/processor-build.ts",
     "./wasm": "./web/src/wasm.ts",
     "./strict": "./web/src/strict.ts",
     "./admission": "./web/src/admission.ts"

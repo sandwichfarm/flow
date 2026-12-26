@@ -82,7 +82,9 @@ This host accepts locally selected text or module bytes. It calculates a digest 
 
 <!-- source docs/lab/dispatch.mjs js -->
 
-The returned bytes still need a profile check. The example verifies every bin before updating the display. The audio version checks finite stereo samples and bounds before constructing a preview.
+The lab requests the [native browser carrier](../spec/wire.md#native-work-and-result) on each binding. It compares two processors on the same input. It lets the first borrow the pixels and grants the final reader ownership. The original tone stays in the lab for repeat playback and remains borrowed. An exclusive transfer would detach that reusable buffer.
+
+The returned bytes still need a profile check. The lab rejects undeclared signals and declines all guest paints. The example verifies every bin before updating the display. The audio version checks finite stereo samples and bounds before constructing a preview.
 
 ## Move beyond one block
 

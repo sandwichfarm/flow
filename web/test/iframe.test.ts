@@ -4,6 +4,7 @@ import test from 'node:test'
 import { checkedDocument } from '../src/iframe-budget.ts'
 import { mountIframe } from '../src/iframe.ts'
 import { prepareIframe, requireEmbeddingPolicy } from '../src/iframe-document.ts'
+import { bindPort } from '../src/channel.ts'
 
 function pin(html = '<script>flow</script>') {
   const digest = createHash('sha256').update(html).digest('hex')
@@ -109,7 +110,9 @@ test('the verified document is injected after hashing and policy precedes every 
   const body = '<title>guest</title></head><body>ok</body></html>'
   const html = await prepareIframe({ ...options, ...pin(head + body) })
   assert.ok(html.startsWith(head + '<meta http-equiv="Content-Security-Policy"'))
-  assert.ok(html.endsWith(body))
+  assert.ok(html.includes(JSON.stringify(body).replaceAll('<', '\\u003c')))
+  assert.ok(!html.includes(body))
+  assert.ok(html.includes('data-dispatch="deferred"'))
   assert.match(html, /worker-src 'none'/)
   assert.ok(html.indexOf("connect-src 'none'") < html.indexOf('<script'))
   for (const input of ['', '\uD800', 'a'.repeat(16 * 1024 * 1024 + 1)]) {
@@ -126,12 +129,61 @@ test('the verified document is injected after hashing and policy precedes every 
 test('compact comparisons in reviewed scripts do not form HTML tag names', async t => {
   const { options } = page(t)
   const loop = '<script>const BASE=3;for(let i=0;i<BASE;i++)void i</script>'
-  assert.ok((await prepareIframe({ ...options, ...pin(loop) })).endsWith(loop))
+  const admitted = await prepareIframe({ ...options, ...pin(loop), dispatch: 'guarded' })
+  assert.ok(admitted.includes(JSON.stringify('</head>' + loop).replaceAll('<', '\\u003c')))
+  assert.ok(admitted.includes('data-dispatch="guarded"'))
+  assert.ok(!admitted.includes(loop))
   for (const tag of ['base', 'IFRAME', 'fencedframe', 'LiNk']) {
     for (const end of ['>', '/>', ' ', '\t', '\f', '\n', '\r', '']) {
       await assert.rejects(prepareIframe({ ...options, ...pin(loop + '<' + tag + end) }), /Forbidden/)
     }
   }
+})
+
+test('a valid strict document with a supplied mismatched grant cannot silently launch as strict', async t => {
+  const { options, launch } = page(t)
+  const html = '<title>Valid</title><script type="application/flow">' +
+    'window.flow.define({profile:"probe/1",name:"Probe",role:"probe"},{process(){}})</script>'
+  const strict = { ...pin(html), applicationPin: undefined }
+  assert.match(await prepareIframe({ ...options, ...strict }), /data-document=/)
+  for (const change of [
+    { ...strict, applicationPin: 'f'.repeat(64) }, { ...strict, dispatch: 'guarded' },
+    { ...strict, dispatch: 'deferred' }, { ...pin(), dispatch: 'from-author' },
+  ]) {
+    await assert.rejects(prepareIframe({ ...options, ...change }), /pin|dispatch/)
+    await assert.rejects(launch(change).mounted, /pin|dispatch/)
+  }
+})
+
+test('forwarding preserves frame supervision and excludes a second local endpoint', async t => {
+  const { binding, port, calls, frame, inspect, revoked } = await active(t)
+  const other = binding.forward!()
+  assert.ok(other instanceof MessagePort)
+  assert.notEqual(other, port)
+  assert.throws(() => binding.forward!(), /cannot be forwarded/)
+  assert.throws(() => bindPort(port, { receive() {}, fail() {} }), /already bound/)
+  frame.contentWindow.length = 1
+  inspect()
+  binding.dispose()
+  assert.equal(calls(), 1)
+  assert.equal(revoked.length, 1)
+  assert.equal(frame.isConnected, false)
+  assert.throws(() => binding.forward!(), /cannot be forwarded/)
+})
+
+test('forwarding refuses a disposed, already claimed or already detached frame', async t => {
+  const disposed = await active(t)
+  disposed.binding.dispose()
+  assert.throws(() => disposed.binding.forward!(), /cannot be forwarded/)
+  const claimed = await active(t)
+  const handler = bindPort(claimed.port, { receive() {}, fail() {} })
+  assert.throws(() => claimed.binding.forward!(), /already bound/)
+  handler.close()
+  claimed.binding.dispose()
+  const detached = await active(t)
+  detached.frame.isConnected = false
+  assert.throws(() => detached.binding.forward!(), /cannot be forwarded/)
+  assert.equal(detached.revoked.length, 1)
 })
 
 test('embedding requires connected, local, explicitly restricted head', t => {

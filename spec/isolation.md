@@ -43,7 +43,7 @@ These conventions apply only when the host elects the indicated publication form
 
 **Reviewed application assets.** A host MAY run immutable code shipped and reviewed as part of the application in a direct engine. Require an independent application build pin matching the admitted digest. The reviewed code joins the trusted base. Keep the same private binding, byte verification, profile checks and authority restrictions. A full DOM page needs separate review. This path makes no claim to contain arbitrary page scripts or meter every instruction. An edit, download, agent suggestion or publisher declaration cannot establish that trust.
 
-If an essential restriction is unavailable, the host MUST refuse that execution path. An admission, verification, execution or budget failure MUST NOT trigger a fallback to any other policy, even for an application pin. Report the denied capability or exhausted budget without exposing sensitive data.
+If an essential restriction is unavailable, the host MUST refuse that execution path. A supplied application pin MUST match the admitted bytes. Omission selects the host's untrusted policy. An admission, verification, execution or budget failure MUST NOT trigger a fallback to any other policy, even for an application pin. Report the denied capability or exhausted budget without exposing sensitive data.
 
 ### Browser policy
 
@@ -62,18 +62,27 @@ script-src 'unsafe-inline' 'wasm-unsafe-eval'
 
 Reviewed direct pages use `worker-src 'none'` and may allow `img-src data: blob:` and `font-src data:`. Never broaden script policy to `'unsafe-eval'` for Wasm. Prohibit nested browsing contexts, external resource hints and navigation. The [draft security considerations](https://github.com/dskvr/nips/blob/501b802fe1c8ec953f510ff8652bbbff3d1425b9/5D.md#security-considerations) cover paths outside ordinary fetch rules. Before guest code, disable WebRTC at the engine or make every own window property starting with `RTC` and the `webkit` and `moz` aliases of `RTCPeerConnection`, `RTCSessionDescription` and `RTCIceCandidate` non-writable, non-configurable and undefined.
 
+### Reviewed processor worker
+
+The optional [reviewed placement](./iframe.md#reviewed-execution-choices) authorizes a particular document and a separate processor build together. Before the first asynchronous check, snapshot the four own string fields `source`, `digest`, `applicationPin` and `documentPin`. Require the document pin to match the separately admitted document and verify the exact UTF-8 program against its own digest and independent application pin. Never derive that grant from the guest. Host-owned controls must still operate through the same authenticated binding.
+
+Use an opaque supervisor with a fresh per-launch script nonce. Set `default-src`, `connect-src`, `child-src`, `frame-src`, `base-uri` and `form-action` to `'none'`. Authorize one trusted bootstrap with that nonce and allow only a local blob for the worker. Never insert an authored script or document into the supervisor. Retire bootstrap resources and worker construction capabilities immediately after use. Once the chosen worker has registered, prohibit further script and worker creation **before** handing its private endpoint to the host. A browser that cannot enforce this sequence cannot use this placement.
+
+The fixed worker wrapper establishes the private endpoint, protects access to the private event, denies external communication, storage, dynamic code and child execution, then evaluates the reviewed synchronous program. Keep control and processing on the private endpoint. A separate bounded supervisor challenge carries no user data. Require a live, timely response and tear down the binding on failure. Waiting for successful worker registration does not replace the independently bounded Open, Ready and processing deadlines.
+
 ## Reference implementation limits
 
 The following settings describe the reference runtime. Protocol ceilings still apply. Other hosts MUST set, enforce and disclose finite limits, including aggregate instance, pending memory, compilation, presentation and cleanup budgets.
 
 | Scope | Reference allowance |
 | --- | --- |
-| Browser session | Up to 256 slots. At most 16 MiB combined encoded outstanding Work records plus promised output bytes. Charge result metadata and retained buffers separately |
+| Browser session | Up to 256 packed slots or 51 native slots. [Reserve](./wire.md#browser-credit) at most 16 MiB for Work, outputs and retained evidence. Cap separate reply staging at 33,587,200 bytes |
+| Reviewed processor worker | Four pending or active per SDK module. At most 512 KiB program and 2 MiB wrapped program. Challenge after 500 ms and require the answer within 1,000 ms |
 | Progress | 8,000 ms default for launch, Open and each Work, configurable as an integer from 1 through 2,147,483,647 ms. The Wasm admission queue, launch preparation and each worker call have separate deadlines. Check monotonic deadlines on receipt as well as by timer |
 | Frame | 1 MiB strict HTML or up to 16 MiB for reviewed pages. Inspect registered frames on activity and every 250 ms |
 | Strict iframe pool | Up to 16 pending or live instances per module. Reserve 56 MiB per slot, at most 896 MiB. Reviewed application pages use separate budgets |
 | Strict interpreter | 32 MiB fixed Wasm memory, 16 MiB guest heap, 256 KiB stack limit. Interrupt by 1,024 polls or 250 ms on initialization and 256 polls or 100 ms per callback. Separate 1,000 ms worker watchdog for active calls |
-| Strict display | At most 64 changes and 256 KiB per callback. One paint packet in flight plus at most 64 pending targets within 256 KiB. One control event in flight plus 32 queued |
+| Strict display | At most 64 changes and 256 KiB per callback. One paint packet in flight plus 64 staged and pending entries within 256 KiB combined. Bound pending receipts to active capacity plus one reentrant replacement. One control event in flight plus 32 queued |
 | Browser Wasm pool | At most 128 queued, launching or active instances combined. Interpreter and instrumented instances together occupy at most 16 of those slots, including pending admission. Up to four concurrent launches and 128 MiB of queued artifacts |
 | Wasm linear memory | At most 512 MiB of guest memory in the pool across all policies. Reserve 32 MiB before launch, then replace the reservation with the validated fixed size |
 
@@ -124,6 +133,8 @@ Signals have separate count and byte limits. The reference browser binding charg
 | Host sending Signals | 256 | 4 MiB + 256 KiB |
 
 Start full. Refill each dimension continuously by its capacity per 100 ms, capped at capacity. A send requires both credits. On work release, restore up to 64 records and 256 KiB to the host's receive budget. A validated guest Signal can restore one host send credit and the largest host Signal charge since the previous such refund. No refund can exceed a bucket's capacity. Profiles moving bulk resources SHOULD use explicit chunk acknowledgement and a separate deadline.
+
+The [ordered hold](./wire.md#effects-and-timing) for standalone controls has independent storage limits. The reference host keeps at most 256 records, 1 MiB of complete packed backings and a further 1 MiB for decoded equivalents. A rate refill does not replenish space. Exceeding either limit terminates the binding. Teardown releases every held value.
 
 ## Residual risks and revocation
 

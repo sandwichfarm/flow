@@ -1,4 +1,5 @@
 export * from './types.ts'
+export type { ReviewedProcessor } from './processor.ts'
 export * from './wire.ts'
 export * from './cbor.ts'
 export * from './session.ts'

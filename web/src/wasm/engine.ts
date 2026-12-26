@@ -1,31 +1,17 @@
 import { verifyDigest } from '../admission.ts'
 import { GuestFault } from '../executor.ts'
-import { readDescription } from '../negotiation.ts'
+import { Op } from '../types.ts'
 import type { Launch } from './control.ts'
 import { directProcessor } from './direct.ts'
 import { meteredProcessor } from './fuel.ts'
-import { checkLength, MAILBOX_LIMIT, type Processor } from './mailbox.ts'
+import { checkLength, MAILBOX_LIMIT, type CompiledProcessor } from './mailbox.ts'
+import { staged, validateArtifact, type Meter } from './validation.ts'
+import { readWorkOutput, WorkMailbox } from './work.ts'
 
-const MODE = { interpreter: 0, direct: 1, metered: 2 } as const
 const PROGRAM_LIMIT = 16 * 1024 * 1024
 
-interface Meter {
-  memory: WebAssembly.Memory
-  meter_buffer(): number
-  meter_load(length: number, mode: number): number
-  meter_call(op: number, length: number): number
-  meter_max_bytes(): number
-  meter_memory_bytes(): number
-  meter_program(): number
-  meter_program_len(): number
-}
-
-function staged(meter: Meter, length: number) {
-  const offset = meter.meter_buffer() >>> 0
-  return new Uint8Array(meter.memory.buffer, offset, length)
-}
-
-function interpretedProcessor(meter: Meter): Processor {
+function interpretedProcessor(meter: Meter): CompiledProcessor {
+  const mailbox = new WorkMailbox()
   return {
     maxBytes: meter.meter_max_bytes(),
     call(op, input) {
@@ -34,6 +20,13 @@ function interpretedProcessor(meter: Meter): Processor {
       const result = meter.meter_call(op, input.byteLength)
       const length = checkLength(result, MAILBOX_LIMIT, true)
       return staged(meter, length).slice()
+    },
+    work(request) {
+      // The trusted interpreter owns its staging region. Its outer memory
+      // can grow, so reacquire the output view after every invocation.
+      const size = mailbox.write(staged(meter, MAILBOX_LIMIT), request)
+      const length = checkLength(meter.meter_call(Op.Work, size), MAILBOX_LIMIT, true)
+      return readWorkOutput(request, staged(meter, length))
     },
   }
 }
@@ -70,18 +63,7 @@ export async function admit(launch: Launch) {
     const processor = directProcessor(instantiateGuest(bytes), memoryBytes)
     return { description, memoryBytes, processor }
   }
-  // The host bundles this private interpreter at build time.
-  const instance = new WebAssembly.Instance(interpreter)
-  const meter = instance.exports as WebAssembly.Exports & Meter
-  staged(meter, bytes.byteLength).set(bytes)
-  // All execution policies require bounded preflight before guest compilation.
-  const result = meter.meter_load(bytes.byteLength, MODE[execution])
-  // The verifier can hit a source or rewrite limit before a guest region exists.
-  if (execution === 'metered' && result === -6) throw new GuestFault('admission-limit')
-  const length = checkLength(result, 16 * 1024, true)
-  const json = new TextDecoder('utf-8', { fatal: true }).decode(staged(meter, length))
-  const description = readDescription(JSON.parse(json))
-  const memoryBytes = meter.meter_memory_bytes()
+  const { meter, description, memoryBytes } = validateArtifact(interpreter, bytes, execution)
   const processor = processorFor(meter, memoryBytes, launch)
   return { description, memoryBytes, processor }
 }

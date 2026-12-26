@@ -34,7 +34,7 @@ description: Send bounded work to an HTML or WebAssembly processor. Use the same
         <figcaption class="scope-head"><span>0</span><span>256</span><span>512 ticks</span></figcaption>
       </figure>
       <div class="result-detail">
-        <div class="framed"><strong>4,128 <small>bytes</small></strong><p>One result record holds a 32-byte header and 4,096 sample bytes with no metadata.</p><a href="/spec/wire.html">Read the wire format →</a></div>
+        <div class="framed"><strong>4,096 <small>bytes</small></strong><p>The native message transfers one sample buffer. Timing and request fields travel alongside it.</p><a href="/spec/wire.html#native-work-and-result">Read the port format →</a></div>
         <div class="compiled"><strong>4,096 <small>bytes</small></strong><p>The Work call returns raw stereo samples. The host tracks the request outside guest memory.</p><a href="/spec/wasm.html">Read the Wasm ABI →</a></div>
       </div>
     </div>

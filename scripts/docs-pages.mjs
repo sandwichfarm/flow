@@ -75,7 +75,7 @@ async function exerciseControls(page, url, snapshot) {
   await radio.check()
   assert.match(await page.locator('.compiled').innerText(), /4,096 bytes/)
   await radio.press('ArrowLeft')
-  assert.match(await page.locator('.framed').innerText(), /4,128 bytes/)
+  assert.match(await page.locator('.framed').innerText(), /4,096 bytes\s+The native message transfers/)
   await page.locator('.actions .primary').click()
   await page.waitForSelector('#source')
   assert.equal(page.url(), url + '/lab/')

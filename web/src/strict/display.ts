@@ -11,6 +11,10 @@ export type Control = { id: string, phase: 'click' } | {
 }
 
 type Surface = Map<string, ElementSpec>
+type Pending = Map<string, { bytes: number, change: Change }>
+type Stage = (settle: (accepted: boolean) => void) => void
+const MAX_CHANGES = 64
+const MAX_BYTES = 256 * 1024
 
 function targets(surface: ElementSpec[], map: Surface): Surface {
   for (const element of surface) {
@@ -56,14 +60,38 @@ function validControl(surface: Surface, event: unknown): event is Control {
     && (event.phase === 'start' || event.phase === 'input' || event.phase === 'end')
 }
 
-/** At most one packet awaits paint. Retain only the newest pending value per id. */
-export function connectDisplay(
-  elements: ElementSpec[], port: MessagePort, onControl: (event: Control) => void, fail: () => void,
-) {
-  const surface = targets(elements, new Map())
-  let next = new Map<string, { bytes: number, change: Change }>()
+function checkBudget(count: number, bytes: number) {
+  if (count > MAX_CHANGES || bytes > MAX_BYTES) throw new Error('FLOW display budget exceeded')
+}
+
+function checkedChanges(surface: Surface, changes: unknown[]) {
+  if (changes.length > MAX_CHANGES) throw new Error('Too many FLOW display changes')
+  const updates: Pending = new Map()
+  let total = 0
+  let retained = 0
+  for (const change of changes) {
+    if (!validChange(surface, change)) throw new Error('Invalid FLOW surface change')
+    const id = change[1]
+    const bytes = encodeValue(change).length
+    total += bytes
+    checkBudget(changes.length, total)
+    retained += bytes - (updates.get(id)?.bytes ?? 0)
+    updates.set(id, { bytes, change })
+  }
+  return { updates, retained }
+}
+
+/** Pending receipts and the next paint share one hard storage limit. */
+function presentation(surface: Surface, port: MessagePort) {
+  let next: Pending = new Map()
   let painting = false
   let queued = 0
+  let heldBytes = 0
+  let heldCount = 0
+  let sequence = 0
+  // A later control or result can already have painted before a receipt.
+  // Only surface ids can enter this table. It retains no guest payload.
+  const latest = new Map<string, number>()
 
   function flush() {
     if (painting || !next.size) return
@@ -73,14 +101,70 @@ export function connectDisplay(
     queued = 0
   }
 
+  function commit(updates: Pending, order: number) {
+    const pending = new Map(next)
+    let size = queued
+    for (const [id, item] of updates) {
+      if ((latest.get(id) ?? 0) > order) continue
+      size += item.bytes - (pending.get(id)?.bytes ?? 0)
+      pending.set(id, item)
+    }
+    // With no paint in flight the validated callback goes directly into that
+    // separate slot. No committed packet is retained in the waiting queue.
+    if (painting) checkBudget(heldCount + pending.size, heldBytes + size)
+    for (const id of updates.keys()) latest.set(id, Math.max(order, latest.get(id) ?? 0))
+    next = pending
+    queued = size
+    flush()
+  }
+
+  function present(changes: unknown[], stage?: Stage) {
+    if (!changes.length) return
+    const { updates, retained } = checkedChanges(surface, changes)
+    const order = ++sequence
+    if (!stage) return commit(updates, order)
+    checkBudget(heldCount + next.size + updates.size, heldBytes + queued + retained)
+    heldBytes += retained
+    heldCount += updates.size
+    let pending = true
+    function settle(accepted: boolean) {
+      if (!pending) return
+      pending = false
+      heldBytes -= retained
+      heldCount -= updates.size
+      if (accepted) commit(updates, order)
+    }
+    try {
+      stage(settle)
+    } catch (error) {
+      settle(false)
+      throw error
+    }
+  }
+
+  function drawn() {
+    if (!painting) return false
+    painting = false
+    flush()
+    return true
+  }
+
+  return { present, drawn }
+}
+
+/** At most one packet awaits paint. Retain only the newest committed value per id. */
+export function connectDisplay(
+  elements: ElementSpec[], port: MessagePort, onControl: (event: Control) => void, fail: () => void,
+) {
+  const surface = targets(elements, new Map())
+  const { present, drawn } = presentation(surface, port)
   port.onmessageerror = fail
   port.onmessage = ({ data, ports }: MessageEvent<unknown>) => {
     if (ports.length) {
       for (const delegated of ports) delegated.close()
       fail()
-    } else if (data === 'drawn' && painting) {
-      painting = false
-      flush()
+    } else if (data === 'drawn') {
+      if (!drawn()) fail()
     } else if (validControl(surface, data)) {
       try {
         onControl(data)
@@ -91,23 +175,5 @@ export function connectDisplay(
     } else fail()
   }
 
-  return (changes: unknown[]) => {
-    if (!changes.length) return
-    if (changes.length > 64) throw new Error('Too many FLOW display changes')
-    const pending = new Map(next)
-    let total = 0
-    let size = queued
-    for (const change of changes) {
-      if (!validChange(surface, change)) throw new Error('Invalid FLOW surface change')
-      const id = change[1]
-      const bytes = encodeValue(change).length
-      total += bytes
-      size += bytes - (pending.get(id)?.bytes ?? 0)
-      pending.set(id, { bytes, change })
-      if (pending.size > 64 || Math.max(total, size) > 262144) throw new Error('FLOW display budget exceeded')
-    }
-    next = pending
-    queued = size
-    flush()
-  }
+  return present
 }
