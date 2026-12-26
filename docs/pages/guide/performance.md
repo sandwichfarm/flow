@@ -40,4 +40,6 @@ At 64 modules on each host, require four eligible pairs, at least 5% paired medi
 
 ## Reproduce the controls
 
+The [corrective operator](https://github.com/sandwichfarm/wubl/blob/feat/standalone-flow/tests/bench/standalone/README.md) records the trial order, exact release trees, admission policy and placement for each job. The [endpoint archive](https://github.com/sandwichfarm/wubl/blob/feat/standalone-flow/docs/performance/flow/prototypes/README.md) supports offline replay of the earlier port and processor experiments. The two studies answer different questions. Only the application study observes the mixer, editing, export and live deadlines.
+
 The [capacity harness](https://github.com/sandwichfarm/wubl/tree/fcdf6ae9cbc81a6f779fda3492bb398bd56f8ae2/tests/bench/sweep) and [Acid comparison](https://github.com/sandwichfarm/wubl/blob/b77c1c45f827f990c494a2d0ea09f4d902c6d54f/docs/bench-wasm.md) document earlier methods. Use the recorded revision, settings and workload for each result. A new measurement needs its own artifacts and provenance.

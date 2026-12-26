@@ -4,9 +4,9 @@ Wubl uses the `wubl.audio/1` profile to connect instruments, effects and a mixer
 
 ## Open a mixed project
 
-[Download the Acid and vocoder project](https://github.com/sandwichfarm/wubl/blob/feat/standalone-flow/docs/performance/flow/acid-vocoder.wubl.json) using **Download raw file**. In [the matching Wubl build](https://github.com/sandwichfarm/wubl/blob/feat/standalone-flow/docs/performance/flow/interop.md#open-the-example-project), choose **FILE → Import → Song file**. The project pins its three built-in processors and needs no external samples.
+[Download the Acid and vocoder project](https://github.com/sandwichfarm/wubl/blob/feat/standalone-flow/docs/performance/flow/acid-vocoder.wubl.json) using **Download raw file**. In [the matching Wubl build](https://github.com/sandwichfarm/wubl/blob/feat/standalone-flow/docs/performance/flow/interop.md), choose **FILE → Import → Song file**. The project pins its three built-in processors and needs no external samples.
 
-Compiled Acid feeds the HTML Saturate effect. A vocoder on the next track listens to the result. Right-click Saturate in the chain, choose **Engine → WASM**, then undo. Both versions should preserve the automation and render the same audio.
+Compiled Acid feeds the HTML Saturate effect. A vocoder on the next track listens to the result. Right-click Saturate in the chain, choose **Engine → WASM**, then undo. Both versions should preserve the automation and render the same audio. The [archived project](https://github.com/sandwichfarm/wubl/blob/feat/standalone-flow/docs/performance/flow/archived.wubl.json) differs only in the three processor hashes. To reopen it offline on the Web, load those bytes online once in the same profile.
 
 ## Start a device
 
