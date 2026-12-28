@@ -18,6 +18,8 @@
     "./cbor": "./web/src/cbor.ts",
     "./session": "./web/src/session.ts",
     "./guest": "./web/src/guest.ts",
+    "./deferred": "./web/src/deferred.ts",
+    "./forward": "./web/src/forward.ts",
     "./iframe": "./web/src/iframe.ts",
     "./processor-build": "./web/src/processor-build.ts",
     "./wasm": "./web/src/wasm.ts",
