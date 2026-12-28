@@ -20,6 +20,8 @@ The selectors above belong to FLOW's [experimental hosting conventions](../spec/
 
 Earlier Wubl devices can use inbound callbacks, INC or an experimental `napplet.flow` API. A stored transport name of `flow` is insufficient evidence of this standalone protocol. Keep old device APIs, negotiated sample encodings and grants isolated.
 
+For example, opening a project that pins a signed Napplet document still requires the original event, selector and digest. A host supporting that legacy API can translate permitted callbacks inside the isolated guest and use a private FLOW session for processing. Preserve the signed bytes and apply the original authorization checks before creating the [adapter](../api/javascript.md#adapt-a-delayed-reply). A missing required callback, unsupported encoding or failed verification must leave the device stopped. Never install a second audio transport or grant a document access to a signer, network or storage.
+
 A new standalone HTML document registers with `window.flow.define`. Move DOM manipulation into the supported template or host. Replace device access with profile-defined input from the application. Send controls through ordered signals and write samples into the output view supplied to `process`.
 
 A compiled artifact needs its own verified bytes, descriptor and execution policy. If the source is missing, ask for a source import before offering a source edit. A compiled alternative may share a display name with an HTML processor. Each still needs its own selection and state compatibility checks.

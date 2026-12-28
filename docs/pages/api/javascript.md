@@ -12,6 +12,8 @@ The reference package is `@sandwichfarm/flow`. These TypeScript declarations are
 | Inspect inert HTML | `/strict` | `parseStrictDocument` |
 | Inspect a compiled artifact at build time | `/admission` | `await readWasmDescription(bytes)` |
 | Implement a trusted binding | `/guest` | `installGuest` |
+| Complete delayed work in a trusted profile adapter | `/deferred` | `installDeferredGuest` |
+| Keep a supervised page port in its original realm | `/forward` | `forward` |
 | Inspect separate Work and Result buffers | `/native` | `packNative` and `decodeNative` |
 | Audit the exact reviewed worker program at build time | `/processor-build` | `processorProgram` |
 | Read binary fixtures | `/wire` and `/cbor` | `decodeRecord` and `decodeValue` |
@@ -42,6 +44,34 @@ const ordinal = session.work({
 Grant a move only for a whole, fixed buffer after its final local read. A successful transfer detaches **all** views of that buffer. If another reader, retry or validation needs the bytes, omit the grant or preserve an independently budgeted snapshot. A partial view cannot authorize transfer of its neighbors. The optional second span, `auxiliary`, has its own `moveAuxiliary` decision.
 
 Use `context` to correlate a private reservation with a completion and `retainedBytes` to account for held memory. Check data and all staged signals in `validateResult`, including for cancelled work. Commit only from synchronous `onResult` while the job remains current. Return exactly `false` to decline a pending display. A cancellation cannot rewind the processor's state.
+
+## Adapt a delayed reply
+
+Ordinary [`window.flow` callbacks](../spec/iframe.md) remain synchronous. A trusted [profile adapter](../spec/host.md#deferred-profile-adapters) can use `installDeferredGuest` from `@sandwichfarm/flow/deferred` when an existing local processor completes work later. Keep the port, adapter and completion function private. The native session selects capacity one. Wait for the first request to retire before submitting another.
+
+This example requests one byte at a time from a private, bounded source. The adapter supplies `readByte` and verifies the returned value. The host checks both the output byte and its reported position before publishing the result.
+
+```js
+function bindByteSource({ installDeferredGuest, port, readByte, onClosed }) {
+  const guest = installDeferredGuest(port, onClosed, 1000)
+  guest.define({ profile: 'demo.byte/1', name: 'Byte source', role: 'source' }, {
+    async process({ start, count, input, auxiliary, output, meta }, report) {
+      if (count !== 1 || input.length || auxiliary || output.length !== 1 || meta !== undefined) {
+        throw Error('Expected one tick with no input')
+      }
+      const byte = await readByte(start)
+      if (!Number.isInteger(byte) || byte < 0 || byte > 255) throw Error('Invalid byte')
+      output[0] = byte
+      if (!report(start)) throw Error('Cannot stage position')
+    }
+  })
+  return guest.close
+}
+```
+
+Only the adapter's `process` can defer completion. Stage a Work report with the `report` function supplied to that call. An independent `guest.signal` has its own lifetime and can arrive while a request is pending. The example uses a one-second limit. Bound the underlying operation separately and stop it on teardown.
+
+If a host keeps the session in a different realm, `forward(pagePort, onFailed)` retains the supervised endpoint and returns a port for the session owner plus a `close` function. Transfer only the returned port. The owner still checks identity, credit, ordering and results. Close the forwarder when the binding ends.
 
 ## Dispatch a reviewed document
 

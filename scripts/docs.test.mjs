@@ -2,13 +2,16 @@ import { strict as assert } from 'node:assert'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { runInThisContext } from 'node:vm'
+import { installDeferredGuest } from '@sandwichfarm/flow/deferred'
+import { connect } from '@sandwichfarm/flow/session'
 import { chromium, firefox, webkit } from 'playwright'
 import { sha256 } from './coverage/report.mjs'
 import { files, origin, output } from './docs-content.mjs'
 import { checkLab } from './docs-lab.mjs'
 import { checkout } from './docs-links.mjs'
 import { checkPages, screenshots } from './docs-pages.mjs'
-import { serve } from './docs-server.mjs'
+import { codeBlock, serve } from './docs-server.mjs'
 
 const artifact = path => readFile(join(output, path))
 const manifest = JSON.parse(await artifact('manifest.json'))
@@ -71,13 +74,52 @@ test('machine resources, declarations, Markdown and reviewed vectors agree', asy
   }
   const api = (await artifact('api/javascript.md')).toString()
   for (const name of ['mountIframe', 'mountWasm', 'connect', 'parseStrictDocument', 'decodeRecord',
-    'packNative', 'decodeNative', 'processorProgram']) {
+    'packNative', 'decodeNative', 'processorProgram', 'installDeferredGuest', 'forward']) {
     assert.ok(api.includes('function ' + name + '('), name)
   }
   const wasm = await artifact('examples/histogram/flow_histogram.wasm')
   assert.ok(WebAssembly.validate(wasm))
   assert.equal((await artifact('licenses.txt')).toString().includes(await readFile('THIRD_PARTY_NOTICES.md', 'utf8')), true)
 })
+
+test('the published adapter example pairs a delayed byte with its position and refuses invalid data',
+  { timeout: 5000 }, async t => {
+    const example = source => codeBlock(source.split('## Adapt a delayed reply\n')[1].split('\n## ')[0], 'js')
+    const source = example(await readFile('docs/pages/api/javascript.md', 'utf8'))
+    assert.equal(example((await artifact('api/javascript.md')).toString()), source)
+    // This is the checked-in host adapter. Documents retain their own execution boundary.
+    const bind = runInThisContext('(' + source + ')', { filename: 'api/javascript.md' })
+    for (const byte of [255, 256]) {
+      const { port1, port2 } = new MessageChannel()
+      const delivered = []
+      const read = []
+      const close = bind({
+        installDeferredGuest, port: port2,
+        async readByte(index) { read.push(index); return byte },
+      })
+      const done = Promise.withResolvers()
+      const session = connect(port1, {
+        generation: 1,
+        offer: { profile: 'demo.byte/1', rate: 1, capacity: 2, maxBytes: 1, minor: 0, carrier: 'native' },
+        onReady({ capacity }) {
+          assert.equal(capacity, 1)
+          assert.equal(session.work({ start: 17, count: 1, outputBytes: 1 }), 1)
+          assert.equal(session.work({ start: 18, count: 1, outputBytes: 1 }), undefined)
+          session.drain()
+        },
+        validateResult({ data, signals }) {
+          return data[0] === 255 && signals?.length === 1 && signals[0].meta === 17 && !signals[0].data
+        },
+        onResult(result) { delivered.push(result.data[0]) },
+        onSignal: assert.fail,
+        onClosed: done.resolve,
+      })
+      t.after(() => { session.close(); close() })
+      assert.equal(await done.promise, byte === 255 ? 'drained' : 'fault-processor-error')
+      assert.deepEqual(read, [17])
+      assert.deepEqual(delivered, byte === 255 ? [255] : [])
+    }
+  })
 
 test('documentation formatting and source expansion', async () => {
   for (const path of await files('docs/pages')) {
