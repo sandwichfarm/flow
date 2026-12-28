@@ -1,6 +1,27 @@
 # Performance results
 
-**The corrected iframe implementation delivered more clean short playback runs in Wubl. It missed the full application performance target against original INC.** This page distinguishes results for a particular player and workload from the cost of a FLOW binding.
+**Wubl has yet to demonstrate a general CPU advantage over INC.** The studies below used different builds and workloads. Compare paired runs within each study.
+
+## Frozen iframe trial on 28 December 2026
+
+**Transport inconclusive. Product rejected.** The candidate delivered verified audio in all 18 launches. All 16 candidate project runs missed the editor requirement, leaving **zero qualified project pairs** against either control. The first MIX switch exceeded 8 ms in all 48 project launches, including both controls. This shared editor failure blocked acceptance. The trial could not establish its cause.
+
+Wubl `284ed64b` ran the Rust engine with [FLOW f40b3873](https://github.com/sandwichfarm/flow/commit/f40b3873dc0a4f5f7e2276b74a4db19bf9ffd71e) and a private session per iframe. The controls were [JavaScript with INC](https://github.com/sandwichfarm/wubl/tree/7023da45137667b2fc06129a4b33eb51a95f6f21) and [Rust with INC](https://github.com/sandwichfarm/wubl/tree/a156c42bf0063e6f0444003263940ca2ffe05460). Operator `c83bd354` ran 54 serial launches in muted Chromium and packaged macOS with simulated output. Each project used stereo Float32 at 48 kHz, 512-frame guest blocks, 128-frame mixer reads and a fixed 40 ms horizon. The trial covered iframe processing only.
+
+The table is **descriptive**. Each cell gives the median paired saving in whole-application CPU per second of delivered audio, followed by the number of faster pairs over the number with complete audio and process accounting. A negative saving means higher CPU use. Nine control launches lacked usable evidence or complete delivery. None was repeated or scored as a win.
+
+| Project and host | vs JavaScript + INC | vs Rust + INC |
+| --- | ---: | ---: |
+| Studio · Chromium | +3.73% · 4/4 | +1.73% · 3/4 |
+| Studio · macOS | +0.63% · 1/2 | +0.87% · 2/2 |
+| Where the River Widens · Chromium | −1.96% · 0/2 | +0.84% · 2/4 |
+| Where the River Widens · macOS | +0.31% · 2/3 | −0.55% · 1/2 |
+
+- **Playback and export.** Each candidate project run delivered all 720,000 steady frames and produced two identical WAVs. One Studio run on macOS reached zero headroom. The second export took 8.3–9.0% longer than Rust with INC across the four paired medians.
+- **Editing.** The candidate missed 350 of 960 switch deadlines. Studio missed only the first switch per run. River exceeded 8 ms on 342 of 480 switches, including 334 after the first.
+- **Live input.** Each host supplied one comparison with Rust under INC. The candidate’s p99 dispatch rose from 0.8 to 1.1 ms in Chromium and from 1.1 to 1.3 ms on macOS. Both missed the allowed margin. These diagnostics cannot establish repeatability or soundcard latency.
+
+The [Wubl integration draft](https://github.com/sandwichfarm/wubl/pull/208) tracks subsequent engineering work separately. The frozen candidate lacked playback for INC-only documents and rejected non-Latin-1 saves above 131,028 UTF-16 units. Its unit and feature suites recorded 3,390 passes, 44 failures and three related unhandled rejections. The sealed report has SHA-256 `484c029e2c44745ca32c9d847ec8ec7092f13794ebbfe85e741e9303cebf235a`.
 
 ## What changed in Wubl
 

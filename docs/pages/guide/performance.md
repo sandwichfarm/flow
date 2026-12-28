@@ -2,9 +2,15 @@
 
 Measure useful output under a fixed workload. A faster kernel can coexist with slower startup, more memory or a late result. Record each dimension separately. The [results page](./results.md) distinguishes observations from historical controls.
 
+## Compare the two projects
+
+The [28 December iframe trial](./results.md#frozen-iframe-trial-on-28-december-2026) tested Studio and *Where the River Widens* against two historical controls. Each project and host required four eligible pairs against each control. Advancement required at least 5% median CPU savings and three favorable pairs against JavaScript with INC, plus a favorable median against Rust with INC. All usability, audio, input, isolation and latency checks also had to pass.
+
+Count every switch, including the first MIX switch, against the 8 ms limit. Report a UI failure separately when audio delivery and accounting are complete. Keep those comparisons descriptive. Exclude incomplete playback and invalid accounting from CPU comparisons. Check the first and second export separately and require identical audio. Each host contributed one diagnostic live-input comparison.
+
 ## Define the comparison
 
-Wubl's corrective experiment compares the original application, two intermediate migrations, the retained standalone implementation and the redesigned build. Each browser and desktop series stands on its own. The [historical results](./results.md) used an earlier build for the first standalone comparison.
+Wubl's earlier capacity and routing study compared the original application, two intermediate migrations, the retained standalone implementation and the redesigned build. Each browser and desktop series stands on its own. The [historical results](./results.md) used an earlier build for the first standalone comparison.
 
 | Arm | Application and processor placement |
 | --- | --- |
