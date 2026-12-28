@@ -1,0 +1,172 @@
+:root {
+  color-scheme: light;
+  --ink: #132937;
+  --muted: #4a5e67;
+  --paper: #f7f8f2;
+  --line: #c1ccca;
+  --panel: #fff;
+  --accent: #09594e;
+  --mint: #bcfb65;
+  --danger: #ac291d;
+  --mono: 'JetBrains Mono', monospace;
+  font: 16px/1.5 'Space Grotesk', system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ink: #eef4ed;
+    --muted: #b7c8c8;
+    --paper: #0e1b21;
+    --line: #45646a;
+    --panel: #182b34;
+    --danger: #ff9986;
+    --accent: #a4e5c4;
+  }
+}
+
+* { box-sizing: border-box }
+body, p, h1, h2, h3, figure { margin: 0 }
+[hidden] { display: none !important }
+:focus-visible { outline: 3px solid #228bd7; outline-offset: 3px }
+a { color: var(--accent); font-weight: 600; text-underline-offset: .25em }
+button, input, textarea { font: inherit; color: inherit }
+button, label { cursor: pointer }
+button {
+  background: none;
+  border: none;
+  padding: .6rem;
+  font-weight: 600;
+  min-height: 44px;
+}
+button:disabled, input:disabled, fieldset:disabled { opacity: .6; cursor: wait }
+button:hover { text-decoration: underline; text-underline-offset: .2em }
+p { color: var(--muted) }
+.skip { position: absolute; top: -10rem; padding: 1rem; background: var(--panel) }
+.skip:focus { top: 0 }
+main, header { width: min(1216px, 100% - 3rem); margin: auto }
+header, footer, .top, .bar, .levels, .setting, .logo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+header { height: 74px; border-bottom: 1px solid var(--line) }
+.logo { color: var(--ink); font-size: 1.4rem; letter-spacing: -.05em; text-decoration: none; gap: .6rem }
+.top { padding: clamp(2rem, 5vw, 4rem) 0 2rem; align-items: end }
+.top > p { max-width: 45ch; padding-bottom: .3rem }
+.label, #filename, .levels, #status, #bytes, output, pre { font-family: var(--mono) }
+.label { text-transform: uppercase; letter-spacing: .08em; color: var(--accent); font-size: .75rem; font-weight: 600 }
+h1 { font-size: clamp(2.6rem, 6vw, 4rem); letter-spacing: -.065em; line-height: 1.05; margin-top: .5rem }
+h2 { font-size: 1.7rem; letter-spacing: -.035em }
+fieldset { margin: 0 0 1.1rem; display: flex; padding: 0; border: 0; min-width: 0 }
+legend { position: absolute; clip-path: inset(50%); height: 1px; width: 1px; overflow: hidden }
+fieldset label {
+  display: flex;
+  gap: .6rem;
+  align-items: center;
+  justify-content: center;
+  padding: .7rem 1rem;
+  font-size: .95rem;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  min-height: 44px;
+}
+fieldset label + label { border-left: none }
+fieldset label:has(:checked) { background: var(--ink); color: var(--paper) }
+fieldset input { accent-color: var(--mint); margin: 0 }
+
+.bench {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.editor { display: flex; flex-direction: column; border-right: 1px solid var(--line); min-width: 0 }
+.bar { padding: .6rem 1rem .6rem 1.5rem; border-bottom: 1px solid var(--line) }
+.bar button, #filename { font-size: .9rem; font-weight: 600 }
+.bar button { color: var(--accent) }
+textarea {
+  display: block;
+  background: var(--paper);
+  width: 100%;
+  flex: auto;
+  border: none;
+  padding: 1.5rem;
+  font: 14px/1.65 var(--mono);
+  resize: vertical;
+  min-height: 16rem;
+  color: var(--ink);
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+textarea:focus-visible { outline-offset: -3px }
+#hint { padding: .9rem 1.5rem; border-top: 1px solid var(--line); font-size: .9rem }
+.monitor { padding: clamp(1.25rem, 3vw, 2rem); min-width: 0 }
+.monitor p { margin: .6rem 0 1.4rem }
+.setting { margin-bottom: 1.25rem }
+.setting label, #byte-settings label { font-weight: 600 }
+#gain {
+  min-width: 0;
+  flex: 1;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+#gain::-webkit-slider-runnable-track { background: var(--muted); height: 5px; border-radius: 2px }
+#gain::-webkit-slider-thumb { margin-top: -5px }
+#gain::-moz-range-track { background: var(--muted); height: 5px; border-radius: 2px }
+#bytes {
+  display: block;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  width: 100%;
+  padding: .6rem;
+  margin: .6rem 0 1.25rem;
+}
+#run { display: block; width: 100%; background: var(--mint); color: #102731; padding: .9rem }
+#status { font-size: .85rem; overflow-wrap: anywhere; min-height: 3em; margin: .8rem 0 }
+#status.error { font-weight: 600; color: var(--danger) }
+figure, pre { background: #102731; padding: 1rem; color: #e2edf0 }
+figure .label { color: #b7c8c8 }
+svg { display: block; width: 100%; fill: none; margin: .65rem 0 }
+.grid { stroke: #395564; stroke-width: 1 }
+.input { stroke: #f4fcfe; stroke-width: 2; stroke-dasharray: 6 6 }
+.result { stroke: var(--mint); stroke-width: 3 }
+.levels { font-size: .75rem; flex-wrap: wrap; gap: .2rem }
+.levels strong, pre { color: var(--mint) }
+pre { max-height: 15rem; overflow: auto }
+audio { width: 100%; margin-top: 1rem }
+#preview p { font-size: .9rem; margin-bottom: 0 }
+footer { padding: 1.5rem 0 3rem; font-size: .9rem; flex-wrap: wrap }
+details { margin-bottom: 2rem }
+details pre { white-space: pre-wrap; overflow-wrap: anywhere }
+summary { cursor: pointer }
+
+@media (max-width: 780px) {
+  .top, footer { flex-direction: column; align-items: start }
+  .top > p { max-width: none }
+  .bench { grid-template-columns: minmax(0, 1fr) }
+  .editor { border: none; border-bottom: 1px solid var(--line) }
+  textarea { height: min(28vh, 18rem); min-height: 10rem; font-size: 16px; padding: 1rem }
+  .top { padding: 1.5rem 0 }
+  .monitor p { margin: .4rem 0 .8rem }
+  .setting { margin-bottom: .75rem }
+  .bar, #hint { padding: .65rem 1rem }
+}
+
+@media (max-width: 510px) {
+  fieldset label { flex: 1; font-size: .825rem; padding: .55rem .35rem; gap: .35rem }
+  main, header { width: calc(100% - 2rem) }
+  .bar { gap: .2rem; padding-right: .4rem }
+  .bar button, #filename { font-size: .8rem }
+  header { height: 64px }
+  .monitor { padding: 1rem }
+  .setting { gap: .6rem }
+}

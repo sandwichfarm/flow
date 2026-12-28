@@ -1,0 +1,89 @@
+:root {
+  --vp-font-family-base: 'Space Grotesk', system-ui, sans-serif;
+  --vp-font-family-mono: 'JetBrains Mono', monospace;
+  --vp-c-bg: #f7f8f2;
+  --vp-c-bg-alt: #eef1e9;
+  --vp-c-bg-soft: #eaf0e9;
+  --vp-c-bg-elv: #fff;
+  --vp-c-text-1: #132937;
+  --vp-c-text-2: #455e66;
+  --vp-c-text-3: #566a72;
+  --vp-c-divider: #c1ccca;
+  --vp-c-brand-1: #09594e;
+  --vp-c-brand-2: #24675c;
+  --vp-c-brand-3: #09594e;
+  --vp-c-brand-soft: #d7eddd;
+  --vp-c-tip-1: #09594e;
+  --vp-c-tip-soft: #dceee4;
+  --vp-code-block-bg: #fff;
+  --vp-local-search-highlight-bg: #bcfb65;
+  --vp-local-search-highlight-text: #132937;
+  --vp-nav-height: 72px;
+  --flow-ink: #102731;
+  --flow-lime: #bcfb65;
+  --flow-label: #09594e;
+}
+
+.dark {
+  --vp-c-bg: #101e26;
+  --vp-c-bg-alt: #0c171d;
+  --vp-c-bg-soft: #1d3139;
+  --vp-c-bg-elv: #182b34;
+  --vp-c-text-1: #f1f6ee;
+  --vp-c-text-2: #c0d0cf;
+  --vp-c-text-3: #a4bcbb;
+  --vp-c-divider: #3e5863;
+  --vp-c-brand-1: #bcfb65;
+  --vp-c-brand-2: #d4ff99;
+  --vp-c-brand-3: #477451;
+  --vp-c-brand-soft: #273f35;
+  --vp-c-tip-1: #bcfb65;
+  --vp-c-tip-soft: #203d34;
+  --vp-code-block-bg: #192e39;
+  --flow-label: #a9deb8;
+}
+
+body { font-size: 16px; font-synthesis: none }
+::selection { color: #0b2d26; background: #d4f7a7 }
+body :focus-visible { outline: 3px solid #228bd7; outline-offset: 3px }
+.VPNavBarTitle .title { font-size: 22px; font-weight: 700; letter-spacing: -.05em }
+.VPNavBarTitle .logo { height: 33px }
+.VPNavBar .VPNavBarMenuLink { font-weight: 600 }
+.VPNavBar .DocSearch-Button { background: var(--vp-c-bg-elv); border: 1px solid var(--vp-c-divider) }
+.VPSidebarItem .text { font-size: 14.5px }
+.VPSidebarItem.level-0 > .item .text {
+  text-transform: uppercase;
+  letter-spacing: .065em;
+  font: 600 12px/1.6 var(--vp-font-family-mono);
+  color: var(--flow-label);
+}
+.vp-doc h1 { font-size: clamp(2.1rem, 3.8vw, 2.85rem); line-height: 1.09; letter-spacing: -.055em }
+.vp-doc h2 { font-size: 1.6rem; line-height: 1.2; letter-spacing: -.04em }
+.vp-doc h3 { letter-spacing: -.03em }
+.vp-doc p, .vp-doc li { line-height: 1.7 }
+.vp-doc li + li { margin-top: .55rem }
+.vp-doc h1 + p { font-size: 1.13rem; color: var(--vp-c-text-2); line-height: 1.6 }
+.vp-doc a { font-weight: 600; text-decoration-thickness: 1px; text-underline-offset: .17em }
+.vp-doc :not(pre) > code, .vp-doc a { overflow-wrap: anywhere }
+.vp-doc :not(pre) > code { font-size: .865em }
+.vp-doc th, .vp-doc td { vertical-align: top; font-size: .92rem; line-height: 1.5 }
+.vp-doc th { background: var(--vp-c-bg-soft); text-align: left }
+.vp-doc table { display: table; width: 100%; overflow-wrap: anywhere }
+.vp-doc div[class*='language-'] { border: 1px solid var(--vp-c-divider); border-radius: 6px }
+.vp-doc pre code { font-size: .83rem; font-variant-ligatures: none }
+.vp-doc .custom-block { border-radius: 4px }
+.vp-doc img { margin: 1.75rem auto }
+.vp-doc .diagram { border: 1px solid var(--vp-c-divider); background: var(--vp-c-bg-elv); padding: 1rem }
+.vp-doc .diagram p { font-size: .9rem; color: var(--vp-c-text-2) }
+.vp-doc .diagram code { color: var(--vp-c-brand-1) }
+.vp-doc .diagram b { font-weight: 600 }
+.VPDocAsideOutline .outline-link { font-size: .86rem }
+.VPDoc .content-container { overflow-wrap: anywhere }
+
+@media (max-width: 640px) {
+  :root { --vp-nav-height: 62px }
+  .vp-doc th, .vp-doc td { font-size: .84rem; padding: 8px; line-height: 1.45 }
+  .vp-doc table { table-layout: auto }
+  .vp-doc td code { padding: .1em; font-size: .87em }
+  .vp-doc div[class*='language-'] { margin: 1rem 0 }
+}

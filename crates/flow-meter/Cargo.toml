@@ -1,0 +1,20 @@
+[package]
+name = "flow-meter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Bounded FLOW Wasm validation and fuel-metered execution"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
+wasmi = { version = "=2.0.6", default-features = false, features = [
+  "stable", "std", "validate", "portable-dispatch", "prefer-btree-collections", "deterministic",
+] }
+wasmparser = { version = "=0.228.0", default-features = false }
+
+[dev-dependencies]
+wat = { version = "=1.245.1", default-features = false }

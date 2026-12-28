@@ -1,0 +1,116 @@
+{
+  "version": "1.0",
+  "generation": 9,
+  "offer": { "profile": "p/1", "minor": 0, "rate": 30, "capacity": 2, "maxBytes": 4 },
+  "open": "0101000009000000000000000000000000000000000000002f00000000000000a56472617465181e656d696e6f72006770726f66696c6563702f3168636170616369747902686d617842797465730400",
+  "ready": "0102000009000000000000000000000000000000000000002800000000000000a4656d696e6f72006770726f66696c6563702f3168636170616369747902686d6178427974657304",
+  "work": [
+    "0103000009000000010000000100000000000000000000000e00000000000000a16b6f75747075744279746573010000",
+    "0103000009000000020000000100000001000000000000000e00000000000000a16b6f75747075744279746573010000"
+  ],
+  "cancel": "0106000009000000010000000000000000000000000000000000000000000000",
+  "close": "0109000009000000000000000000000000000000000000000000000000000000",
+  "replies": {
+    "first": "010400000900000001000000010000000000000000000000000000000100000011",
+    "second": "010400000900000002000000010000000100000000000000000000000100000022",
+    "stale": "0104000008000000010000000100000000000000000000000000000001000000ff",
+    "retired": "0107000009000000010000000000000000000000000000000000000000000000",
+    "fault": "01080000090000000100000000000000000000000000000005000000000000006474726170000000"
+  },
+  "invalid": [
+    {
+      "id": "C01-major",
+      "frame": "0202000009000000000000000000000000000000000000002800000000000000a4656d696e6f72006770726f66696c6563702f3168636170616369747902686d6178427974657304",
+      "closed": "malformed-record"
+    },
+    {
+      "id": "C01-required",
+      "frame": "0102000009000000000000000000000000000000000000002e00000000000000a5646d757374f5656d696e6f72006770726f66696c6563702f3168636170616369747902686d61784279746573040000",
+      "closed": "invalid-ready"
+    },
+    {
+      "id": "C01-minor",
+      "frame": "0102000009000000000000000000000000000000000000002800000000000000a4656d696e6f72016770726f66696c6563702f3168636170616369747902686d6178427974657304",
+      "closed": "invalid-ready"
+    },
+    {
+      "id": "C01-capacity",
+      "frame": "0102000009000000000000000000000000000000000000002800000000000000a4656d696e6f72006770726f66696c6563702f3168636170616369747903686d6178427974657304",
+      "closed": "invalid-ready"
+    }
+  ],
+  "replay": {
+    "id": "C05",
+    "profile": "demo.counter/1",
+    "start": 1,
+    "count": 1,
+    "rule": "Each signal doubles the state and adds its value. Work emits the state as one byte, increments it, then returns the checkpoint in metadata.",
+    "cases": [
+      { "generation": 14, "seed": 1, "signals": [2, 3], "output": 11, "checkpoint": 12 },
+      { "generation": 15, "seed": 1, "signals": [3, 2], "output": 12, "checkpoint": 13 },
+      { "generation": 16, "restore": 0, "signals": [3, 2], "output": 56, "checkpoint": 57 },
+      { "generation": 17, "seed": 12, "signals": [3, 2], "output": 56, "checkpoint": 57 }
+    ]
+  },
+  "traces": [
+    {
+      "id": "C02-C03",
+      "stateful": false,
+      "cancel": false,
+      "steps": [
+        { "reply": "second", "available": 1, "output": [34] },
+        { "reply": "second", "available": 1, "output": [34] },
+        { "reply": "first", "available": 2, "output": [34, 17] }
+      ]
+    },
+    {
+      "id": "C03-ordered",
+      "stateful": true,
+      "cancel": false,
+      "steps": [
+        { "reply": "second", "available": 0, "output": [] },
+        { "reply": "second", "available": 0, "output": [] },
+        { "reply": "first", "available": 2, "output": [17, 34] }
+      ]
+    },
+    {
+      "id": "C04-stale",
+      "stateful": false,
+      "cancel": true,
+      "steps": [
+        { "reply": "stale", "available": 0, "output": [] },
+        { "reply": "second", "available": 1, "output": [34] },
+        { "reply": "first", "available": 2, "output": [34], "retired": [1] },
+        { "reply": "retired", "available": 2, "output": [34], "retired": [1] }
+      ]
+    },
+    {
+      "id": "C04-retired",
+      "stateful": false,
+      "cancel": true,
+      "steps": [
+        { "reply": "retired", "available": 1, "output": [], "retired": [1] },
+        { "reply": "first", "available": 1, "output": [], "retired": [1] },
+        { "reply": "second", "available": 2, "output": [34], "retired": [1] }
+      ]
+    },
+    {
+      "id": "C04-reset",
+      "stateful": true,
+      "cancel": true,
+      "steps": [
+        { "reply": "second", "available": 0, "output": [] },
+        { "reply": "retired", "available": 0, "output": [], "closed": "reset-required" }
+      ]
+    },
+    {
+      "id": "C06",
+      "stateful": true,
+      "cancel": false,
+      "steps": [
+        { "reply": "second", "available": 0, "output": [] },
+        { "reply": "fault", "available": 0, "output": [], "closed": "fault-trap" }
+      ]
+    }
+  ]
+}

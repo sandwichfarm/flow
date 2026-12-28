@@ -1,0 +1,100 @@
+name: FLOW documentation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to flow.wubl.one
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: Install build inputs
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.99.1
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Build runtime, guest, references and site
+        run: |
+          pnpm build
+          pnpm docs:build
+      - name: Verify the examples and static release
+        run: |
+          pnpm docs:test
+          (cd docs/dist && sha256sum --quiet --check SHA256SUMS)
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: flow-site-${{ github.sha }}
+          path: docs/dist/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: flow-site-coverage
+          path: coverage/site.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  publish:
+    needs: verify
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.publish &&
+      github.repository == 'sandwichfarm/flow' &&
+      github.ref == 'refs/heads/main'
+    environment:
+      name: production
+      url: https://flow.wubl.one
+    concurrency:
+      group: flow-site-production
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: flow-site-${{ github.sha }}
+          path: docs/dist
+      - name: Verify downloaded release
+        working-directory: docs/dist
+        run: sha256sum --quiet --check SHA256SUMS
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 26
+      - name: Install pinned publishing CLI
+        run: npm install --global @bunny.net/cli@0.24.0
+      - name: Refuse to publish a superseded main build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - name: Publish the verified directory
+        env:
+          BUNNYNET_API_KEY: ${{ secrets.BUNNY_API_KEY }}
+        run: |
+          test -n "$BUNNYNET_API_KEY"
+          bunny sites deploy docs/dist --site wubl-flow --no-spa --no-link --deploy-id "$GITHUB_SHA" --output json
+      - name: Check published content
+        run: |
+          curl --fail --silent --show-error --retry 4 https://flow.wubl.one/SHA256SUMS | cmp - docs/dist/SHA256SUMS
+          curl --fail --silent --show-error https://flow.wubl.one/spec/core.html | cmp - docs/dist/spec/core.html
+          curl --fail --silent --show-error https://flow.wubl.one/lab/ | cmp - docs/dist/lab/index.html

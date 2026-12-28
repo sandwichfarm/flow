@@ -1,0 +1,26 @@
+<!doctype html>
+<title>Histogram</title>
+<script type="application/flow">
+window.flow.define({
+  profile: 'flow.histogram/1',
+  name: 'Histogram',
+  role: 'analysis'
+}, {
+  open(offer) {
+    if (offer.config !== undefined || offer.maxBytes < 1024) throw Error('Unsupported offer')
+  },
+  signal(meta, data) {
+    if (meta !== 'ping' || (data && data.length)) throw Error('Unsupported signal')
+    flow.signal('ping')
+  },
+  process({ count, input, output, meta }) {
+    if (meta !== undefined || count !== input.length || count > 65536 || output.length !== 1024) {
+      throw Error('Invalid histogram block')
+    }
+    const bins = new Uint32Array(256)
+    for (let i = 0; i < count; i++) bins[input[i]]++
+    const result = new DataView(output.buffer, output.byteOffset, output.byteLength)
+    for (let i = 0; i < bins.length; i++) result.setUint32(i * 4, bins[i], true)
+  }
+})
+</script>

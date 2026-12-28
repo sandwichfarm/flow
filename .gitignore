@@ -1,0 +1,12 @@
+node_modules/
+dist/
+target/
+/coverage/
+*.log
+**/.vitepress/cache/
+.DS_Store
+web/generated/
+.playwright/
+report/
+
+.bunny/

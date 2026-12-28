@@ -1,0 +1,64 @@
+<!doctype html>
+<title>Gain</title>
+<template>
+  <section style="display:flex;align-items:center;gap:12px;padding:12px">
+    <label for="gain">Gain</label>
+    <input id="gain" type="range" min="0" max="2" step="0.01" value="1">
+    <output id="level">1.00</output>
+  </section>
+</template>
+<script type="application/flow">
+let gain = 1
+
+function display() {
+  flow.set('gain', gain)
+  flow.set('level', gain.toFixed(2))
+}
+
+window.flow.define({
+  profile: 'wubl.audio/1',
+  type: 'hello',
+  protocol: '0.6.0',
+  transport: 'flow',
+  name: 'Gain',
+  role: 'effect',
+  params: [{ id: 'gain', name: 'Gain', min: 0, max: 2, default: 1, step: 0.01 }],
+  pages: [{ name: 'Main', params: ['gain'] }],
+  encodings: ['f32']
+}, {
+  signal(event) {
+    if (event.type === 'configure') {
+      if (event.encoding !== 'f32' || event.channels !== 2) throw new Error('Expected stereo Float32')
+      flow.signal({ type: 'ready' })
+    }
+    if (event.type === 'state.get') {
+      flow.signal({ type: 'state', id: event.id, state: { params: { gain }, device: null } })
+    }
+    if (event.type === 'state.set' && Number.isFinite(event.state?.params?.gain)) {
+      gain = Math.max(0, Math.min(2, event.state.params.gain))
+      display()
+    }
+  },
+  control({ id, phase, value }) {
+    if (phase === 'input') flow.signal({ type: 'param', id, value })
+  },
+  process({ start, count, input, output, meta }) {
+    const source = new Float32Array(input.buffer, input.byteOffset, input.byteLength / 4)
+    const target = new Float32Array(output.buffer, output.byteOffset, output.byteLength / 4)
+    const events = meta.events
+    let next = 0
+    const initial = gain
+    for (let frame = 0; frame < count; frame++) {
+      while (next < events.length && events[next].t === start + frame) {
+        const event = events[next++]
+        if (event.kind === 'param' && event.id === 'gain') gain = event.value
+      }
+      if (!meta.hasInput) continue
+      for (let i = frame * 2; i < frame * 2 + 2; i++) {
+        target[i] = Math.max(-4, Math.min(4, source[i] * gain))
+      }
+    }
+    if (gain !== initial) display()
+  }
+})
+</script>
