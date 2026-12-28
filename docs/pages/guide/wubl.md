@@ -61,6 +61,8 @@ A gesture proposes a change. The host validates the parameter and schedules a ti
 
 A host sends sample data in bounded `sample.chunk` signals. Wait for the expected `sample.ack` before sending the next chunk. The acknowledgment identifies the upload and the next frame offset. Expose a sample only after the final acknowledgment.
 
+For saved state, distinguish the application's string length from the [browser Signal budget](../spec/isolation.md#signals). An emoji can occupy two UTF-16 code units. A 131,072-unit value encoded as UTF-16LE needs 262,144 data bytes before any headers. A profile that transfers large state in parts must sequence them across callbacks, bound the whole transfer and check the matching acknowledgement before continuing. Discard incomplete state on timeout or close. Never shorten a saved patch to make the last record fit.
+
 On export, mark offline work explicitly and silence live inputs. Group consecutive intervals only when the device opted in and all required event, tempo, sidechain and recording conditions hold. Preserve the original call order. On a seek, replace the binding. Stop an affected export if required processing fails and keep other paths independent.
 
 For the full message vocabulary, sample protocol and display commands, see the [Wubl audio profile](https://github.com/sandwichfarm/wubl/blob/feat/standalone-flow/site/dev/protocol/standalone.md).

@@ -124,7 +124,11 @@ Fuel and interrupt polls are engine-specific. Record the engine revision and lim
 
 ### Signals
 
-Signals have separate count and byte limits. The reference browser binding charges the entire encoded record. A guest may emit at most 64 Signals totaling at most 256 KiB in one callback. A guest Signal is at most 256 KiB. A strict `control` callback also consumes the guest's external event allowance, as one batch. The following token buckets apply independently.
+Signals have separate count and byte limits. The reference browser binding charges the entire encoded record. A guest may emit at most 64 Signals totaling at most 256 KiB in one callback. A guest Signal is at most 256 KiB. A strict `control` callback also consumes the guest's external event allowance, as one batch.
+
+For each guest Signal, count the [32-byte prefix](./wire.md#one-record-per-message), the encoded metadata rounded up to a multiple of eight bytes and the raw data. This also applies to Signals attached to native Results. The negotiated `maxBytes` separately bounds the raw data. For example, 131,072 UTF-16 code units stored as two bytes each occupy the entire 262,144-byte allowance before framing. Splitting them into two Signals in the same callback adds a second prefix and still exceeds the allowance.
+
+The following token buckets apply independently.
 
 | Bucket | Record capacity | Byte capacity |
 | --- | ---: | ---: |

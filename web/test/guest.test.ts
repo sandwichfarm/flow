@@ -286,6 +286,50 @@ test('signal faults are terminal after a synchronous callback unwinds, never ree
   assert.deepEqual(aggregate.closed, ['signal-limit'])
 })
 
+for (const mode of ['packed', 'native'] as const) {
+  test(mode + ' Work charges header and padded metadata for every queued Signal', { timeout: 3000 }, async t => {
+    // Both six-byte labels occupy eight bytes after CBOR encoding and alignment.
+    const half = 131032
+    for (const [label, length, fits] of [
+      ['part-b', half - 1, true],
+      ['part-b', half, true],
+      ['part-b', half + 1, false],
+      ['part-end', half, false],
+    ] as const) {
+      const p = guest(t)
+      const admitted: boolean[] = []
+      const delivered: unknown[] = []
+      p.define({ process({ output }) {
+        admitted.push(p.api.signal('part-a', new Uint8Array(half).fill(1)))
+        admitted.push(p.api.signal(label, new Uint8Array(length).fill(2)))
+        output[0] = 3
+      } })
+      const reason = await new Promise<string>(onClosed => {
+        const selected = { ...offer, maxBytes: 262144 }
+        const session = connect(p.remote, {
+          generation, offer: mode === 'native' ? { ...selected, carrier: mode } : selected,
+          onReady() {
+            session.work({ start: 0, count: 1, outputBytes: 1 })
+            session.drain()
+          },
+          onSignal(meta, data) { delivered.push(['standalone', meta, data?.length, data?.at(-1)]) },
+          onResult({ signals, data }) {
+            for (const entry of signals ?? []) {
+              delivered.push(['attached', entry.meta, entry.data?.length, entry.data?.at(-1)])
+            }
+            delivered.push(data[0])
+          },
+          onClosed,
+        })
+      })
+      const kind = mode === 'native' ? 'attached' : 'standalone'
+      assert.deepEqual(admitted, [true, fits])
+      assert.equal(reason, fits ? 'drained' : 'fault-signal-limit')
+      assert.deepEqual(delivered, fits ? [[kind, 'part-a', half, 1], [kind, label, length, 2], 3] : [])
+    }
+  })
+}
+
 test('external guest signals use bounded rate, size, negotiated bytes and plain metadata', t => {
   let now = 0
   t.mock.method(performance, 'now', () => now)

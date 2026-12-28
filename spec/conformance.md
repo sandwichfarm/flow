@@ -88,6 +88,10 @@ Exercise deadline expiry with the timer callback delayed until after an answer a
 
 For F03 use the packed representation. For the native equivalent supply the 4,096-byte buffer itself and the matching structured fields. Replay the six-pixel histogram with both representations. Compare every bin and the returned allocation independently. A passing echo does not establish a correct processing path.
 
+**Reference browser Signal budget.** Use a fresh binding with `maxBytes = 262144` for each case. Emit two Signals in one Work callback with text metadata `part-a` and `part-b`. Each label takes seven CBOR bytes, padded to eight. With 131,032 raw bytes per Signal, the two 32-byte headers, aligned metadata and data total exactly [262,144 bytes](./isolation.md#signals).
+
+Run both carriers. At the limit and one byte below, expect both Signals in order, before the packed Result or attached to the native Result. Add one data byte to the second Signal, then try the original lengths with its label changed to `part-end` to cross the alignment boundary. In each excess case the reference guest faults without publishing either Signal or the Result.
+
 ### Compiled guests and interoperability
 
 | ID | Exercise | Required result |
