@@ -2,6 +2,18 @@
 
 **Wubl has yet to demonstrate a general CPU advantage over INC.** The studies below used different builds and workloads. Compare paired runs within each study.
 
+## Integrated Rust draft on 28 December 2026
+
+**Product rejected.** [Wubl 5c79ae02](https://github.com/sandwichfarm/wubl/commit/5c79ae02247a9dfc27625b35f79a3ab7547bf27c) pins [FLOW 09d139f5](https://github.com/sandwichfarm/flow/commit/09d139f5f88992b489c5cd81d57917817d850266). It carries the iframe path from the frozen trial into a later Rust application. The editor, guest SDK, offline refill and input handling also differ. This comparison cannot isolate a transport effect.
+
+The [registered order and gates](https://github.com/sandwichfarm/wubl/blob/f272cd52a5ecdd3dbab35a4b447241e315fdf693/docs/performance/flow/integration/registration.md) kept the original controls, 48 kHz stereo signal, 512-frame guest blocks, 128-frame mixer reads and fixed 40 ms horizon. The local browser was muted. The packaged Mac driver simulated I/O. For this comparison only, the observer bound unpinned instruments in the original River score to the registered current iframe programs. Existing songs opened in Studio retain their historical selection.
+
+The integrated build verified 17 of 18 playbacks, including all 16 project runs. All 48 first MIX switches across the three builds exceeded 8 ms. The integrated build also exceeded the budget on 290 later River switches. Zero project pairs qualified against either control. The packaged input run recorded 15 startup xruns and six skipped plans. The Web input set missed the dispatch and headroom margins against Rust + INC.
+
+In descriptive pairs against Rust + INC, warm Studio exports took 34.63% less time on Web and 37.61% less on the Mac (four and three pairs). River took 8.46% and 8.42% longer (four pairs on each host). The two renders in each integrated project run matched exactly. These results do not establish a general CPU advantage. Functional checks covered both projections and all four source and effect orders separately. Linux CI also reported failures. The drafts remain open.
+
+[All positions and exclusions](https://github.com/sandwichfarm/wubl/blob/f272cd52a5ecdd3dbab35a4b447241e315fdf693/docs/performance/flow/integration/measured.md) · [Verification and coverage](https://github.com/sandwichfarm/wubl/blob/f272cd52a5ecdd3dbab35a4b447241e315fdf693/docs/performance/flow/integration/verification.md) · [Independent replay](https://github.com/sandwichfarm/wubl/blob/f272cd52a5ecdd3dbab35a4b447241e315fdf693/docs/performance/flow/integration/replay.md)
+
 ## Frozen iframe trial on 28 December 2026
 
 **Transport inconclusive. Product rejected.** The candidate delivered verified audio in all 18 launches. All 16 candidate project runs missed the editor requirement, leaving **zero qualified project pairs** against either control. The first MIX switch exceeded 8 ms in all 48 project launches, including both controls. This shared editor failure blocked acceptance. The trial could not establish its cause.
